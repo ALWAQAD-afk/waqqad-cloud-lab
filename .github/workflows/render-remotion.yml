@@ -58,17 +58,20 @@ jobs:
                   for k, v in kv.items():
                       fh.write(f"{k}={v}\n")
 
-          def discover_compositions(proj_path: pathlib.Path) -> list[str]:
+          def load_render_config(proj_path: pathlib.Path) -> dict:
               render_cfg = proj_path / "render.json"
               if render_cfg.is_file():
-                  cfg = json.loads(render_cfg.read_text(encoding="utf-8"))
-                  if isinstance(cfg.get("compositions"), list):
-                      comps = [str(c).strip() for c in cfg["compositions"] if str(c).strip()]
-                      if comps:
-                          return comps
-                  single = str(cfg.get("composition_id", "")).strip()
-                  if single:
-                      return [single]
+                  return json.loads(render_cfg.read_text(encoding="utf-8"))
+              return {}
+
+          def discover_compositions(proj_path: pathlib.Path, cfg: dict) -> list[str]:
+              if isinstance(cfg.get("compositions"), list):
+                  comps = [str(c).strip() for c in cfg["compositions"] if str(c).strip()]
+                  if comps:
+                      return comps
+              single = str(cfg.get("composition_id", "")).strip()
+              if single:
+                  return [single]
 
               root_tsx = proj_path / "src" / "Root.tsx"
               if root_tsx.is_file():
@@ -87,13 +90,18 @@ jobs:
               project_dir = os.environ["INPUT_PROJECT_DIR"].strip().rstrip("/")
               raw_comp = os.environ["INPUT_COMPOSITION_ID"].strip()
               proj_path = pathlib.Path(project_dir)
-              if raw_comp.upper() == "ALL":
-                  compositions = discover_compositions(proj_path)
-              else:
-                  compositions = [raw_comp]
+              cfg = load_render_config(proj_path)
+              is_all = raw_comp.upper() == "ALL"
+              compositions = discover_compositions(proj_path, cfg) if is_all else [raw_comp]
               if not compositions:
                   print(f"Error: Could not find any compositions in {project_dir}", file=sys.stderr)
                   sys.exit(1)
+
+              merge_all = bool(cfg.get("merge_all", False)) and len(compositions) > 1
+              merged_name = str(cfg.get("merged_name", f"{proj_path.name}_Full")).strip() or f"{proj_path.name}_Full"
+              deliver_individual = (
+                  bool(cfg.get("deliver_individual", not merge_all)) if merge_all else True
+              )
               artifact_name = (
                   f"remotion-{proj_path.name}" if len(compositions) > 1 else f"remotion-{compositions[0]}"
               )
@@ -101,9 +109,15 @@ jobs:
                   "should_run": "true",
                   "project_dir": project_dir,
                   "compositions": " ".join(compositions),
+                  "merge_all": "true" if merge_all else "false",
+                  "merged_name": merged_name,
+                  "deliver_individual": "true" if deliver_individual else "false",
                   "artifact_name": artifact_name,
               })
-              print(f"Manual dispatch: project_dir={project_dir}, compositions={compositions}")
+              print(
+                  f"Manual dispatch: project_dir={project_dir}, compositions={compositions}, "
+                  f"merge_all={merge_all}, merged_name={merged_name}, deliver_individual={deliver_individual}"
+              )
               sys.exit(0)
 
           # Push event: detect changed sandbox/<project> folders containing package.json
@@ -135,12 +149,18 @@ jobs:
           changed_projects.sort(key=lambda p: (p.endswith("_hello"), p))
           project_dir = changed_projects[0]
           proj_path = pathlib.Path(project_dir)
+          cfg = load_render_config(proj_path)
 
-          compositions = discover_compositions(proj_path)
+          compositions = discover_compositions(proj_path, cfg)
           if not compositions:
               print(f"Error: Could not auto-detect compositions in {project_dir}", file=sys.stderr)
               sys.exit(1)
 
+          merge_all = bool(cfg.get("merge_all", False)) and len(compositions) > 1
+          merged_name = str(cfg.get("merged_name", f"{proj_path.name}_Full")).strip() or f"{proj_path.name}_Full"
+          deliver_individual = (
+              bool(cfg.get("deliver_individual", not merge_all)) if merge_all else True
+          )
           artifact_name = (
               f"remotion-{proj_path.name}" if len(compositions) > 1 else f"remotion-{compositions[0]}"
           )
@@ -148,9 +168,15 @@ jobs:
               "should_run": "true",
               "project_dir": project_dir,
               "compositions": " ".join(compositions),
+              "merge_all": "true" if merge_all else "false",
+              "merged_name": merged_name,
+              "deliver_individual": "true" if deliver_individual else "false",
               "artifact_name": artifact_name,
           })
-          print(f"Auto-detected Remotion target: project_dir={project_dir}, compositions={compositions}")
+          print(
+              f"Auto-detected Remotion target: project_dir={project_dir}, compositions={compositions}, "
+              f"merge_all={merge_all}, merged_name={merged_name}, deliver_individual={deliver_individual}"
+          )
           PY
 
       - name: Cache npm packages
@@ -172,17 +198,26 @@ jobs:
             npm install --no-audit --no-fund
           fi
 
-      - name: Render & Deliver all compositions (Tier 2 GitHub Release + Tier 1 Telegram)
+      - name: Render, Optimize, Merge & Deliver (Tier 2 Release + Tier 1 Telegram)
         if: steps.detect.outputs.should_run == 'true'
         env:
           PROJECT_DIR: ${{ steps.detect.outputs.project_dir }}
           COMPOSITIONS: ${{ steps.detect.outputs.compositions }}
+          MERGE_ALL: ${{ steps.detect.outputs.merge_all }}
+          MERGED_NAME: ${{ steps.detect.outputs.merged_name }}
+          DELIVER_INDIVIDUAL: ${{ steps.detect.outputs.deliver_individual }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           set -euo pipefail
           mkdir -p "${PROJECT_DIR}/out"
+          CONCAT_LIST="${PROJECT_DIR}/out/concat_list.txt"
+          rm -f "${CONCAT_LIST}"
+
+          RENDERED_COUNT=0
           for COMP_ID in ${COMPOSITIONS}; do
             echo "========================================"
             echo "Rendering composition: ${COMP_ID}"
@@ -192,14 +227,41 @@ jobs:
               npx remotion render src/index.ts "${COMP_ID}" "out/${COMP_ID}.mp4" \
                 --browser-executable=/usr/bin/chromium \
                 --gl=angle
+              # Ensure faststart moov atom for instant Telegram/mobile streaming
+              ffmpeg -y -v error -i "out/${COMP_ID}.mp4" -c copy -movflags +faststart "out/${COMP_ID}.faststart.mp4"
+              mv "out/${COMP_ID}.faststart.mp4" "out/${COMP_ID}.mp4"
               ls -lh "out/${COMP_ID}.mp4"
             )
-            python3 .github/scripts/deliver_render.py \
-              --mp4 "${PROJECT_DIR}/out/${COMP_ID}.mp4" \
-              --asset-name "${COMP_ID}.mp4" \
-              --project-name "${PROJECT_DIR}" \
-              --title "${COMP_ID}"
+            printf "file '%s.mp4'\n" "${COMP_ID}" >> "${CONCAT_LIST}"
+            RENDERED_COUNT=$((RENDERED_COUNT + 1))
+
+            if [ "${DELIVER_INDIVIDUAL}" = "true" ]; then
+              python3 .github/scripts/deliver_render.py \
+                --mp4 "${PROJECT_DIR}/out/${COMP_ID}.mp4" \
+                --asset-name "${COMP_ID}.mp4" \
+                --project-name "${PROJECT_DIR}" \
+                --title "${COMP_ID}"
+            fi
           done
+
+          if [ "${MERGE_ALL}" = "true" ] && [ "${RENDERED_COUNT}" -gt 1 ]; then
+            echo "========================================"
+            echo "Merging & optimizing ${RENDERED_COUNT} episodes -> ${MERGED_NAME}.mp4"
+            echo "========================================"
+            MERGED_MP4="${PROJECT_DIR}/out/${MERGED_NAME}.mp4"
+            ffmpeg -y -f concat -safe 0 -i "${CONCAT_LIST}" \
+              -c:v libx264 -crf 23 -preset medium -pix_fmt yuv420p \
+              -c:a aac -b:a 128k -movflags +faststart \
+              "${MERGED_MP4}"
+            ls -lh "${MERGED_MP4}"
+
+            python3 .github/scripts/deliver_render.py \
+              --mp4 "${MERGED_MP4}" \
+              --asset-name "${MERGED_NAME}.mp4" \
+              --project-name "${PROJECT_DIR}" \
+              --title "${MERGED_NAME} (${RENDERED_COUNT} Episodes)"
+          fi
+          rm -f "${CONCAT_LIST}"
 
       - name: Upload rendered MP4 artifacts (Tier 3 Backup)
         if: steps.detect.outputs.should_run == 'true'

@@ -64,8 +64,8 @@ RUN mkdir -p /usr/local/share/fonts/arabic \
        "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexsansarabic/IBMPlexSansArabic-Bold.ttf" \
     && fc-cache -fv
 
-# 4. Install Manim Community Edition (without 5GB texlive-full)
-RUN uv pip install --system --no-cache manim
+# 4. Install Manim Community Edition (without 5GB texlive-full) + Telethon (2 GB Telegram MTProto uploads)
+RUN uv pip install --system --no-cache manim telethon
 
 WORKDIR /workspace
 

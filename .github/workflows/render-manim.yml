@@ -178,6 +178,10 @@ jobs:
             exit 1
           fi
           cp "$MP4_FILE" "out/artifacts/${{ steps.detect.outputs.scene_name }}_q${{ steps.detect.outputs.quality }}.mp4"
+          ffmpeg -y -v error -i "out/artifacts/${{ steps.detect.outputs.scene_name }}_q${{ steps.detect.outputs.quality }}.mp4" \
+            -c copy -movflags +faststart "out/artifacts/${{ steps.detect.outputs.scene_name }}_q${{ steps.detect.outputs.quality }}.faststart.mp4"
+          mv "out/artifacts/${{ steps.detect.outputs.scene_name }}_q${{ steps.detect.outputs.quality }}.faststart.mp4" \
+            "out/artifacts/${{ steps.detect.outputs.scene_name }}_q${{ steps.detect.outputs.quality }}.mp4"
           ls -lh out/artifacts/
 
       - name: Deliver MP4 (Tier 2 GitHub Release + Tier 1 Telegram)
@@ -186,6 +190,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           set -euo pipefail
           python3 .github/scripts/deliver_render.py \

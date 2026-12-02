@@ -4,5 +4,8 @@
     "AndalusEp2",
     "AndalusEp3",
     "AndalusEp4"
-  ]
+  ],
+  "merge_all": true,
+  "merged_name": "Andalus_Full",
+  "deliver_individual": false
 }

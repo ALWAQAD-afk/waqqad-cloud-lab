@@ -4,7 +4,14 @@
 Tier 2 (uploaded first so a direct download link is ready for Telegram):
   - Rolling GitHub Release tagged `latest-renders` (replaces existing asset of same name).
 Tier 1 (Primary):
-  - Telegram Bot API: `sendVideo` if <= 49 MB, or `sendMessage` with direct Release link if > 49 MB.
+  - Telegram Bot delivery:
+      * <= 49 MB: Fast Telegram HTTP Bot API `sendVideo` with `supports_streaming=true`
+        and video dimensions/duration from `ffprobe`.
+      * > 49 MB (up to 2000 MB): MTProto upload via `Telethon` using the same
+        `TELEGRAM_BOT_TOKEN` + `TELEGRAM_API_ID` + `TELEGRAM_API_HASH` (no user login),
+        with `DocumentAttributeVideo(supports_streaming=True)`.
+      * Fallback: If Telethon credentials are missing or upload > 2000 MB, sends a clean
+        `sendMessage` with the direct GitHub Release URL.
   - Skips cleanly without failing if TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is unset.
 Tier 3 (Second Backup):
   - Handled by `actions/upload-artifact@v4` in the calling workflow.
@@ -13,6 +20,7 @@ Tier 3 (Second Backup):
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import pathlib
@@ -23,7 +31,50 @@ import urllib.parse
 import urllib.request
 
 RELEASE_TAG = "latest-renders"
-TELEGRAM_MAX_BYTES = 49 * 1024 * 1024  # 49 MB safe threshold for Bot API sendVideo
+TELEGRAM_BOT_API_MAX_BYTES = 49 * 1024 * 1024  # 49 MB safe HTTP Bot API threshold
+TELEGRAM_MTPROTO_MAX_BYTES = 2000 * 1024 * 1024  # 2000 MB Telethon MTProto limit
+
+
+def sanitize_secrets(text: str, secrets: list[str]) -> str:
+    cleaned = text
+    for secret in secrets:
+        if secret:
+            cleaned = cleaned.replace(secret, "***")
+    return cleaned
+
+
+def probe_video_metadata(mp4_path: pathlib.Path) -> tuple[int, int, int]:
+    """Return (width, height, duration_seconds) via ffprobe, with safe defaults."""
+    try:
+        res = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "json",
+                str(mp4_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        info = json.loads(res.stdout)
+        streams = info.get("streams") or []
+        width = int(streams[0].get("width", 1920)) if streams else 1920
+        height = int(streams[0].get("height", 1080)) if streams else 1080
+        raw_dur = (info.get("format") or {}).get("duration", 0)
+        duration = max(0, int(round(float(raw_dur))))
+        return width, height, duration
+    except Exception as exc:
+        print(f"Notice: ffprobe metadata fallback used ({exc})")
+        return 1920, 1080, 0
 
 
 def github_api_request(
@@ -143,6 +194,94 @@ def upload_to_github_release(
     return download_url
 
 
+def send_telegram_message(bot_token: str, chat_id: str, text: str) -> None:
+    api_url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    result = subprocess.run(
+        [
+            "curl",
+            "-fsS",
+            "-X",
+            "POST",
+            api_url,
+            "-d",
+            f"chat_id={chat_id}",
+            "--data-urlencode",
+            f"text={text}",
+            "-d",
+            "disable_web_page_preview=false",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        err = sanitize_secrets(result.stderr, [bot_token])
+        print(f"Warning: Telegram sendMessage failed (continuing): {err}", file=sys.stderr)
+        return
+    print("Tier 1 (Telegram sendMessage) delivered successfully.")
+
+
+def ensure_telethon_installed() -> bool:
+    try:
+        import telethon  # noqa: F401
+        return True
+    except ImportError:
+        pass
+
+    print("Installing telethon on demand for >49 MB MTProto upload...")
+    for cmd in (
+        ["uv", "pip", "install", "--system", "--no-cache", "--quiet", "telethon"],
+        [sys.executable, "-m", "pip", "install", "--quiet", "--no-cache-dir", "telethon"],
+    ):
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if res.returncode == 0:
+            return True
+    return False
+
+
+async def _telethon_send_video(
+    api_id: int,
+    api_hash: str,
+    bot_token: str,
+    chat_id: str,
+    mp4_path: pathlib.Path,
+    caption: str,
+    width: int,
+    height: int,
+    duration: int,
+) -> None:
+    from telethon import TelegramClient
+    from telethon.sessions import MemorySession
+    from telethon.tl.types import DocumentAttributeVideo
+
+    target: int | str
+    try:
+        target = int(chat_id)
+    except ValueError:
+        target = chat_id
+
+    client = TelegramClient(MemorySession(), api_id, api_hash)
+    await client.start(bot_token=bot_token)
+    try:
+        attrs = [
+            DocumentAttributeVideo(
+                duration=duration,
+                w=width,
+                h=height,
+                supports_streaming=True,
+            )
+        ]
+        await client.send_file(
+            target,
+            str(mp4_path),
+            caption=caption,
+            supports_streaming=True,
+            attributes=attrs,
+        )
+    finally:
+        await client.disconnect()
+
+
 def deliver_to_telegram(
     mp4_path: pathlib.Path,
     project_name: str,
@@ -152,6 +291,8 @@ def deliver_to_telegram(
 ) -> None:
     bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    api_id_raw = os.environ.get("TELEGRAM_API_ID", "").strip()
+    api_hash = os.environ.get("TELEGRAM_API_HASH", "").strip()
 
     if not bot_token or not chat_id:
         print(
@@ -162,6 +303,7 @@ def deliver_to_telegram(
 
     file_size = mp4_path.stat().st_size
     size_mb = file_size / (1024 * 1024)
+    width, height, duration = probe_video_metadata(mp4_path)
 
     caption = (
         f"🎬 Waqqad Cloud Lab — Render Ready\n"
@@ -172,8 +314,12 @@ def deliver_to_telegram(
         f"• Direct MP4: {release_url}"
     )
 
-    if file_size <= TELEGRAM_MAX_BYTES:
-        print(f"Sending MP4 ({size_mb:.2f} MB <= 49 MB) to Telegram via sendVideo...")
+    # Path A: <= 49 MB — fast Telegram HTTP Bot API sendVideo
+    if file_size <= TELEGRAM_BOT_API_MAX_BYTES:
+        print(
+            f"Sending MP4 ({size_mb:.2f} MB <= 49 MB, {width}x{height}, {duration}s) "
+            "to Telegram via HTTP Bot API sendVideo..."
+        )
         api_url = f"https://api.telegram.org/bot{bot_token}/sendVideo"
         cmd = [
             "curl",
@@ -189,35 +335,78 @@ def deliver_to_telegram(
             f"caption={caption}",
             "-F",
             "supports_streaming=true",
+            "-F",
+            f"width={width}",
+            "-F",
+            f"height={height}",
         ]
-    else:
-        print(
-            f"MP4 is {size_mb:.2f} MB (> 49 MB) — sending direct GitHub Release link "
-            "to Telegram via sendMessage..."
-        )
-        api_url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-        cmd = [
-            "curl",
-            "-fsS",
-            "-X",
-            "POST",
-            api_url,
-            "-d",
-            f"chat_id={chat_id}",
-            "--data-urlencode",
-            f"text={caption}",
-            "-d",
-            "disable_web_page_preview=false",
-        ]
+        if duration > 0:
+            cmd.extend(["-F", f"duration={duration}"])
 
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        # Never echo bot_token in logs
-        sanitized_err = result.stderr.replace(bot_token, "***")
-        print(f"Warning: Telegram delivery failed (continuing): {sanitized_err}", file=sys.stderr)
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if result.returncode != 0:
+            err = sanitize_secrets(result.stderr, [bot_token])
+            print(f"Warning: Telegram sendVideo failed (continuing): {err}", file=sys.stderr)
+            return
+        print("Tier 1 (Telegram HTTP sendVideo) delivered successfully.")
         return
 
-    print("Tier 1 (Telegram) delivered successfully.")
+    # Path B: > 49 MB up to 2000 MB — MTProto upload via Telethon using bot token
+    if file_size <= TELEGRAM_MTPROTO_MAX_BYTES and api_id_raw and api_hash:
+        try:
+            api_id = int(api_id_raw)
+        except ValueError:
+            print(
+                "Notice: TELEGRAM_API_ID is not a valid integer — "
+                "falling back to sendMessage with GitHub Release link."
+            )
+            send_telegram_message(bot_token, chat_id, caption)
+            return
+
+        if not ensure_telethon_installed():
+            print(
+                "Warning: Could not install telethon — "
+                "falling back to sendMessage with GitHub Release link."
+            )
+            send_telegram_message(bot_token, chat_id, caption)
+            return
+
+        print(
+            f"Uploading large MP4 ({size_mb:.2f} MB > 49 MB, {width}x{height}, {duration}s) "
+            "to Telegram via Telethon MTProto (up to 2 GB)..."
+        )
+        try:
+            asyncio.run(
+                _telethon_send_video(
+                    api_id=api_id,
+                    api_hash=api_hash,
+                    bot_token=bot_token,
+                    chat_id=chat_id,
+                    mp4_path=mp4_path,
+                    caption=caption,
+                    width=width,
+                    height=height,
+                    duration=duration,
+                )
+            )
+            print("Tier 1 (Telegram Telethon MTProto) delivered successfully.")
+            return
+        except Exception as exc:
+            err = sanitize_secrets(str(exc), [bot_token, api_hash])
+            print(
+                f"Warning: Telethon upload failed ({err}) — "
+                "falling back to sendMessage with GitHub Release link.",
+                file=sys.stderr,
+            )
+            send_telegram_message(bot_token, chat_id, caption)
+            return
+
+    # Path C: > 49 MB without Telethon credentials (or > 2000 MB) — send Release link
+    print(
+        f"MP4 is {size_mb:.2f} MB (> 49 MB) and Telethon API credentials are not configured "
+        "(or file exceeds 2 GB) — sending direct GitHub Release link via sendMessage..."
+    )
+    send_telegram_message(bot_token, chat_id, caption)
 
 
 def main() -> None:
@@ -250,7 +439,7 @@ def main() -> None:
         with open(github_output, "a", encoding="utf-8") as fh:
             fh.write(f"release_url={release_url}\n")
 
-    # Tier 1: Telegram Bot delivery (direct video <= 49 MB, else Release link)
+    # Tier 1: Telegram Bot delivery (<= 49 MB HTTP Bot API, > 49 MB Telethon MTProto up to 2 GB)
     deliver_to_telegram(mp4_path, args.project_name, args.title, sha, release_url)
 
 
