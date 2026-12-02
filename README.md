@@ -58,9 +58,26 @@ waqqad-cloud-lab/
 ### 2. رندر مقطع Remotion (`render-remotion.yml`)
 1. افتح تبويب **Actions** ← اختر **Render Remotion Composition**.
 2. اضغط **Run workflow** وحدّد المدخلات:
-   - `project_dir`: مجلد مشروع Remotion (الافتراضي: `sandbox/remotion_hello`).
-   - `composition_id`: معرّف الـ Composition (الافتراضي: `ArabicHello`).
-3. يستخدم سير العمل ذاكرة التخزين المؤقت لـ `npm` والحاوية الجاهزة لرندر الفيديو ورفعه تلقائياً في **Artifacts**.
+   - `project_dir`: مجلد مشروع Remotion (الافتراضي: `sandbox/andalus_pilot`).
+   - `composition_id`: معرّف الـ Composition (الافتراضي: `AndalusPilot`).
+3. يستخدم سير العمل ذاكرة التخزين المؤقت لـ `npm` والحاوية الجاهزة لرندر الفيديو وتسليمه عبر نظام التسليم الثلاثي.
+
+### 3. الرندر التلقائي عند الدفع (`Auto-Render on Push`) ونظام التسليم الثلاثي
+عند دفع أي تعديل إلى الفرع `main` داخل `sandbox/**`:
+- يكتشف **Remotion** تلقائياً المجلد المعدّل الذي يحتوي على `package.json` ويقرأ `composition_id` من ملف `render.json` (أو يستخرج أول `<Composition id="...">` من `src/Root.tsx`).
+- يكتشف **Manim** تلقائياً المجلد المعدّل الذي يحتوي على ملف `.py` (دون `package.json`) ويقرأ `scene_file` و `scene_name` و `quality` (الافتراضي `qm`) من `render.json` (أو يستخرج أول `class <Name>(Scene):` من `scene.py`).
+
+بعد إنتاج ملف `.mp4` يتم تسليمه تلقائياً عبر **3 مستويات**:
+1. **المستوى الأول (الأساسي) — Telegram Bot**: إذا كان حجم الفيديو `≤ 49 MB` يُرسل مباشرة عبر `sendVideo` مع رابط التحميل المباشر، وإذا تجاوز `49 MB` يُرسل رابط التحميل المباشر من GitHub Releases عبر `sendMessage`. (إذا لم تُضف أسرار تيليجرام يتخطى هذه الخطوة بسلاسة دون فشل).
+2. **المستوى الثاني (نسخة احتياطية مباشرة) — GitHub Releases (`latest-renders`)**: يُرفع ملف `.mp4` مباشرة غير مضغوط إلى إصدار متجدّد بوسم `latest-renders` مع استبدال النسخة الأقدم بنفس الاسم ليبقى الرابط المباشر محدّثاً دائماً.
+3. **المستوى الثالث (نسخة احتياطية إضافية) — GitHub Actions Artifacts**: يُحفظ ملف `.mp4` ضمن مرفقات التشغيل لمدة **30 يوماً**.
+
+#### تفعيل إشعارات وفيديوهات Telegram (خطوة اختيارية لمرة واحدة)
+1. أنشئ بوتاً عبر `@BotFather` واحصل على **`TELEGRAM_BOT_TOKEN`**.
+2. احصل على معرّف المحادثة **`TELEGRAM_CHAT_ID`** (عبر `@userinfobot` أو بإرسال رسالة للبوت وقراءة `getUpdates`).
+3. في مستودع GitHub انتقل إلى: **Settings ← Secrets and variables ← Actions ← New repository secret**، ثم أضف:
+   - `TELEGRAM_BOT_TOKEN`
+   - `TELEGRAM_CHAT_ID`
 
 ---
 

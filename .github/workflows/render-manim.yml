@@ -23,9 +23,14 @@ on:
           - "m"
           - "h"
           - "k"
+  push:
+    branches:
+      - main
+    paths:
+      - "sandbox/**"
 
 permissions:
-  contents: read
+  contents: write
   packages: read
 
 jobs:
@@ -42,23 +47,156 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect Manim project and scene
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SCENE_FILE: ${{ inputs.scene_file }}
+          INPUT_SCENE_NAME: ${{ inputs.scene_name }}
+          INPUT_QUALITY: ${{ inputs.quality }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess, sys
+
+          out_path = os.environ["GITHUB_OUTPUT"]
+
+          def emit(kv: dict[str, str]) -> None:
+              with open(out_path, "a", encoding="utf-8") as fh:
+                  for k, v in kv.items():
+                      fh.write(f"{k}={v}\n")
+
+          def normalize_quality(raw: str) -> str:
+              q = raw.strip().lower()
+              if q.startswith("q") and len(q) == 2:
+                  q = q[1]
+              return q if q in {"l", "m", "h", "k"} else "m"
+
+          event = os.environ.get("EVENT_NAME", "")
+          if event == "workflow_dispatch":
+              scene_file = os.environ["INPUT_SCENE_FILE"].strip()
+              scene_name = os.environ["INPUT_SCENE_NAME"].strip()
+              quality = normalize_quality(os.environ["INPUT_QUALITY"])
+              project_dir = str(pathlib.PurePosixPath(scene_file).parent)
+              emit({
+                  "should_run": "true",
+                  "project_dir": project_dir,
+                  "scene_file": scene_file,
+                  "scene_name": scene_name,
+                  "quality": quality,
+              })
+              print(f"Manual dispatch: scene_file={scene_file}, scene_name={scene_name}, quality=q{quality}")
+              sys.exit(0)
+
+          # Push event: detect changed sandbox/<project> folders with .py file and NO package.json
+          res = subprocess.run(
+              ["git", "diff", "--name-only", "HEAD~1", "HEAD"],
+              capture_output=True, text=True, check=False,
+          )
+          if res.returncode != 0:
+              res = subprocess.run(
+                  ["git", "show", "--pretty=", "--name-only", "HEAD"],
+                  capture_output=True, text=True, check=True,
+              )
+
+          changed_projects: list[str] = []
+          for line in res.stdout.splitlines():
+              parts = pathlib.PurePosixPath(line.strip()).parts
+              if len(parts) >= 2 and parts[0] == "sandbox":
+                  proj = f"sandbox/{parts[1]}"
+                  proj_path = pathlib.Path(proj)
+                  if (
+                      proj not in changed_projects
+                      and proj_path.is_dir()
+                      and not (proj_path / "package.json").is_file()
+                      and any(proj_path.glob("*.py"))
+                  ):
+                      changed_projects.append(proj)
+
+          if not changed_projects:
+              print("No Manim project (with .py and no package.json) changed in this push — skipping.")
+              emit({"should_run": "false"})
+              sys.exit(0)
+
+          changed_projects.sort(key=lambda p: (p.endswith("_hello"), p))
+          project_dir = changed_projects[0]
+          proj_path = pathlib.Path(project_dir)
+
+          scene_file = ""
+          scene_name = ""
+          quality = "m"  # default qm
+
+          render_cfg = proj_path / "render.json"
+          if render_cfg.is_file():
+              cfg = json.loads(render_cfg.read_text(encoding="utf-8"))
+              scene_file = str(cfg.get("scene_file", "")).strip()
+              scene_name = str(cfg.get("scene_name", "")).strip()
+              if cfg.get("quality"):
+                  quality = normalize_quality(str(cfg["quality"]))
+
+          if not scene_file:
+              if (proj_path / "scene.py").is_file():
+                  scene_file = f"{project_dir}/scene.py"
+              else:
+                  py_files = sorted(proj_path.glob("*.py"))
+                  scene_file = py_files[0].as_posix()
+          elif not scene_file.startswith("sandbox/"):
+              scene_file = f"{project_dir}/{scene_file.lstrip('./')}"
+
+          if not scene_name:
+              src_text = pathlib.Path(scene_file).read_text(encoding="utf-8")
+              match = re.search(r"^\s*class\s+(\w+)\s*\([^)]*Scene[^)]*\)\s*:", src_text, re.MULTILINE)
+              if match:
+                  scene_name = match.group(1).strip()
+
+          if not scene_name:
+              print(f"Error: Could not auto-detect Manim Scene class in {scene_file}", file=sys.stderr)
+              sys.exit(1)
+
+          emit({
+              "should_run": "true",
+              "project_dir": project_dir,
+              "scene_file": scene_file,
+              "scene_name": scene_name,
+              "quality": quality,
+          })
+          print(f"Auto-detected Manim target: scene_file={scene_file}, scene_name={scene_name}, quality=q{quality}")
+          PY
 
       - name: Render Manim scene
+        if: steps.detect.outputs.should_run == 'true'
         run: |
           set -euo pipefail
           mkdir -p out/manim out/artifacts
-          manim -q${{ inputs.quality }} --format mp4 --media_dir out/manim "${{ inputs.scene_file }}" "${{ inputs.scene_name }}"
-          MP4_FILE=$(find out/manim/videos -type f -name "${{ inputs.scene_name }}.mp4" | head -n 1)
+          manim -q${{ steps.detect.outputs.quality }} --format mp4 --media_dir out/manim "${{ steps.detect.outputs.scene_file }}" "${{ steps.detect.outputs.scene_name }}"
+          MP4_FILE=$(find out/manim/videos -type f -name "${{ steps.detect.outputs.scene_name }}.mp4" | head -n 1)
           if [ -z "$MP4_FILE" ]; then
-            echo "Error: Could not find rendered MP4 for ${{ inputs.scene_name }}"
+            echo "Error: Could not find rendered MP4 for ${{ steps.detect.outputs.scene_name }}"
             exit 1
           fi
-          cp "$MP4_FILE" "out/artifacts/${{ inputs.scene_name }}_q${{ inputs.quality }}.mp4"
+          cp "$MP4_FILE" "out/artifacts/${{ steps.detect.outputs.scene_name }}_q${{ steps.detect.outputs.quality }}.mp4"
           ls -lh out/artifacts/
 
-      - name: Upload rendered MP4 artifact
+      - name: Deliver MP4 (Tier 2 GitHub Release + Tier 1 Telegram)
+        if: steps.detect.outputs.should_run == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/deliver_render.py \
+            --mp4 "out/artifacts/${{ steps.detect.outputs.scene_name }}_q${{ steps.detect.outputs.quality }}.mp4" \
+            --asset-name "${{ steps.detect.outputs.scene_name }}_q${{ steps.detect.outputs.quality }}.mp4" \
+            --project-name "${{ steps.detect.outputs.project_dir }}" \
+            --title "${{ steps.detect.outputs.scene_name }} (q${{ steps.detect.outputs.quality }})"
+
+      - name: Upload rendered MP4 artifact (Tier 3 Backup)
+        if: steps.detect.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: manim-${{ inputs.scene_name }}-q${{ inputs.quality }}
+          name: manim-${{ steps.detect.outputs.scene_name }}-q${{ steps.detect.outputs.quality }}
           path: out/artifacts/*.mp4
-          retention-days: 14
+          retention-days: 30

@@ -6,16 +6,21 @@ on:
       project_dir:
         description: "Path to the Remotion project directory"
         required: true
-        default: "sandbox/remotion_hello"
+        default: "sandbox/andalus_pilot"
         type: string
       composition_id:
         description: "Remotion composition ID to render"
         required: true
-        default: "ArabicHello"
+        default: "AndalusPilot"
         type: string
+  push:
+    branches:
+      - main
+    paths:
+      - "sandbox/**"
 
 permissions:
-  contents: read
+  contents: write
   packages: read
 
 jobs:
@@ -32,17 +37,109 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect Remotion project and composition
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PROJECT_DIR: ${{ inputs.project_dir }}
+          INPUT_COMPOSITION_ID: ${{ inputs.composition_id }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess, sys
+
+          out_path = os.environ["GITHUB_OUTPUT"]
+
+          def emit(kv: dict[str, str]) -> None:
+              with open(out_path, "a", encoding="utf-8") as fh:
+                  for k, v in kv.items():
+                      fh.write(f"{k}={v}\n")
+
+          event = os.environ.get("EVENT_NAME", "")
+          if event == "workflow_dispatch":
+              project_dir = os.environ["INPUT_PROJECT_DIR"].strip().rstrip("/")
+              composition_id = os.environ["INPUT_COMPOSITION_ID"].strip()
+              emit({
+                  "should_run": "true",
+                  "project_dir": project_dir,
+                  "composition_id": composition_id,
+              })
+              print(f"Manual dispatch: project_dir={project_dir}, composition_id={composition_id}")
+              sys.exit(0)
+
+          # Push event: detect changed sandbox/<project> folders containing package.json
+          res = subprocess.run(
+              ["git", "diff", "--name-only", "HEAD~1", "HEAD"],
+              capture_output=True, text=True, check=False,
+          )
+          if res.returncode != 0:
+              res = subprocess.run(
+                  ["git", "show", "--pretty=", "--name-only", "HEAD"],
+                  capture_output=True, text=True, check=True,
+              )
+
+          changed_projects: list[str] = []
+          for line in res.stdout.splitlines():
+              parts = pathlib.PurePosixPath(line.strip()).parts
+              if len(parts) >= 2 and parts[0] == "sandbox":
+                  proj = f"sandbox/{parts[1]}"
+                  proj_path = pathlib.Path(proj)
+                  if proj not in changed_projects and proj_path.is_dir() and (proj_path / "package.json").is_file():
+                      changed_projects.append(proj)
+
+          if not changed_projects:
+              print("No Remotion project (with package.json) changed in this push — skipping.")
+              emit({"should_run": "false"})
+              sys.exit(0)
+
+          # Prefer non-hello projects if a maintenance commit touches multiple folders
+          changed_projects.sort(key=lambda p: (p.endswith("_hello"), p))
+          project_dir = changed_projects[0]
+          proj_path = pathlib.Path(project_dir)
+
+          composition_id = ""
+          render_cfg = proj_path / "render.json"
+          if render_cfg.is_file():
+              cfg = json.loads(render_cfg.read_text(encoding="utf-8"))
+              composition_id = str(cfg.get("composition_id", "")).strip()
+
+          if not composition_id:
+              root_tsx = proj_path / "src" / "Root.tsx"
+              if root_tsx.is_file():
+                  match = re.search(
+                      r"<Composition\b[^>]*\bid\s*=\s*[\"']([^\"']+)[\"']",
+                      root_tsx.read_text(encoding="utf-8"),
+                      re.DOTALL,
+                  )
+                  if match:
+                      composition_id = match.group(1).strip()
+
+          if not composition_id:
+              print(f"Error: Could not auto-detect composition_id in {project_dir}", file=sys.stderr)
+              sys.exit(1)
+
+          emit({
+              "should_run": "true",
+              "project_dir": project_dir,
+              "composition_id": composition_id,
+          })
+          print(f"Auto-detected Remotion target: project_dir={project_dir}, composition_id={composition_id}")
+          PY
 
       - name: Cache npm packages
+        if: steps.detect.outputs.should_run == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-remotion-npm-${{ hashFiles(format('{0}/package-lock.json', inputs.project_dir), format('{0}/package.json', inputs.project_dir)) }}
+          key: ${{ runner.os }}-remotion-npm-${{ hashFiles(format('{0}/package-lock.json', steps.detect.outputs.project_dir), format('{0}/package.json', steps.detect.outputs.project_dir)) }}
           restore-keys: |
             ${{ runner.os }}-remotion-npm-
 
       - name: Install project dependencies
-        working-directory: ${{ inputs.project_dir }}
+        if: steps.detect.outputs.should_run == 'true'
+        working-directory: ${{ steps.detect.outputs.project_dir }}
         run: |
           if [ -f package-lock.json ]; then
             npm ci --no-audit --no-fund
@@ -51,18 +148,34 @@ jobs:
           fi
 
       - name: Render Remotion composition to MP4
-        working-directory: ${{ inputs.project_dir }}
+        if: steps.detect.outputs.should_run == 'true'
+        working-directory: ${{ steps.detect.outputs.project_dir }}
         run: |
           set -euo pipefail
           mkdir -p out
-          npx remotion render src/index.ts "${{ inputs.composition_id }}" "out/${{ inputs.composition_id }}.mp4" \
+          npx remotion render src/index.ts "${{ steps.detect.outputs.composition_id }}" "out/${{ steps.detect.outputs.composition_id }}.mp4" \
             --browser-executable=/usr/bin/chromium \
             --gl=angle
-          ls -lh "out/${{ inputs.composition_id }}.mp4"
+          ls -lh "out/${{ steps.detect.outputs.composition_id }}.mp4"
 
-      - name: Upload rendered MP4 artifact
+      - name: Deliver MP4 (Tier 2 GitHub Release + Tier 1 Telegram)
+        if: steps.detect.outputs.should_run == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/deliver_render.py \
+            --mp4 "${{ steps.detect.outputs.project_dir }}/out/${{ steps.detect.outputs.composition_id }}.mp4" \
+            --asset-name "${{ steps.detect.outputs.composition_id }}.mp4" \
+            --project-name "${{ steps.detect.outputs.project_dir }}" \
+            --title "${{ steps.detect.outputs.composition_id }}"
+
+      - name: Upload rendered MP4 artifact (Tier 3 Backup)
+        if: steps.detect.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: remotion-${{ inputs.composition_id }}
-          path: ${{ inputs.project_dir }}/out/*.mp4
-          retention-days: 14
+          name: remotion-${{ steps.detect.outputs.composition_id }}
+          path: ${{ steps.detect.outputs.project_dir }}/out/*.mp4
+          retention-days: 30
