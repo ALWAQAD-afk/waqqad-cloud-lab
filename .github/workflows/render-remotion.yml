@@ -21,6 +21,9 @@ permissions:
 jobs:
   render-remotion:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     container:
       image: ghcr.io/alwaqad-afk/waqqad-cloud-lab:latest
       credentials:
