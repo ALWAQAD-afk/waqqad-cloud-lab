@@ -18,6 +18,7 @@ waqqad-cloud-lab/
 ├── colab/
 │   └── cloud_runner.ipynb            # دفتر Google Colab لتشغيل مهام T4 GPU والحفظ في Google Drive
 └── sandbox/
+    ├── andalus_pilot/                # مشروع موشن غرافيكس وثائقي عربي (52 ثانية) بتصميم المخطوطات الأندلسية
     ├── manim_hello/scene.py          # اختبار دخاني لمدة 3 ثوانٍ بعنوان عربي (خط Amiri)
     └── remotion_hello/               # مشروع Remotion مبدئي لمدة 3 ثوانٍ (بدون node_modules)
 ```
