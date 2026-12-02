@@ -1,0 +1,65 @@
+name: Render Remotion Composition
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_dir:
+        description: "Path to the Remotion project directory"
+        required: true
+        default: "sandbox/remotion_hello"
+        type: string
+      composition_id:
+        description: "Remotion composition ID to render"
+        required: true
+        default: "ArabicHello"
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  render-remotion:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/alwaqad-afk/waqqad-cloud-lab:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache npm packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-remotion-npm-${{ hashFiles(format('{0}/package-lock.json', inputs.project_dir), format('{0}/package.json', inputs.project_dir)) }}
+          restore-keys: |
+            ${{ runner.os }}-remotion-npm-
+
+      - name: Install project dependencies
+        working-directory: ${{ inputs.project_dir }}
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Render Remotion composition to MP4
+        working-directory: ${{ inputs.project_dir }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          npx remotion render src/index.ts "${{ inputs.composition_id }}" "out/${{ inputs.composition_id }}.mp4" \
+            --browser-executable=/usr/bin/chromium \
+            --gl=angle
+          ls -lh "out/${{ inputs.composition_id }}.mp4"
+
+      - name: Upload rendered MP4 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: remotion-${{ inputs.composition_id }}
+          path: ${{ inputs.project_dir }}/out/*.mp4
+          retention-days: 14

@@ -1,0 +1,61 @@
+name: Render Manim Scene
+
+on:
+  workflow_dispatch:
+    inputs:
+      scene_file:
+        description: "Path to the Manim Python scene file"
+        required: true
+        default: "sandbox/manim_hello/scene.py"
+        type: string
+      scene_name:
+        description: "Manim Scene class name to render"
+        required: true
+        default: "ArabicHelloScene"
+        type: string
+      quality:
+        description: "Render quality (l=480p15, m=720p30, h=1080p60, k=2160p60)"
+        required: true
+        default: "m"
+        type: choice
+        options:
+          - "l"
+          - "m"
+          - "h"
+          - "k"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  render-manim:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/alwaqad-afk/waqqad-cloud-lab:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Render Manim scene
+        run: |
+          set -euo pipefail
+          mkdir -p out/manim out/artifacts
+          manim -q${{ inputs.quality }} --format mp4 --media_dir out/manim "${{ inputs.scene_file }}" "${{ inputs.scene_name }}"
+          MP4_FILE=$(find out/manim/videos -type f -name "${{ inputs.scene_name }}.mp4" | head -n 1)
+          if [ -z "$MP4_FILE" ]; then
+            echo "Error: Could not find rendered MP4 for ${{ inputs.scene_name }}"
+            exit 1
+          fi
+          cp "$MP4_FILE" "out/artifacts/${{ inputs.scene_name }}_q${{ inputs.quality }}.mp4"
+          ls -lh out/artifacts/
+
+      - name: Upload rendered MP4 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: manim-${{ inputs.scene_name }}-q${{ inputs.quality }}
+          path: out/artifacts/*.mp4
+          retention-days: 14
