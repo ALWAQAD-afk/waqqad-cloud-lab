@@ -1,0 +1,15 @@
+# Dependencies & build artifacts
+node_modules/
+out/
+media/
+__pycache__/
+*.pyc
+*.pyo
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.log
+.DS_Store
+.env
+.env.local
