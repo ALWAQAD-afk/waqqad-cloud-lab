@@ -1,6 +1,9 @@
 import React from "react";
 import { AbsoluteFill, Sequence } from "remotion";
-import episodeData from "./data.json";
+import ep1Data from "./data/ep1.json";
+import ep2Data from "./data/ep2.json";
+import ep3Data from "./data/ep3.json";
+import ep4Data from "./data/ep4.json";
 import { EpisodeData } from "./types";
 import { ManuscriptFrame } from "./components/ManuscriptFrame";
 import { Scene1Title } from "./components/Scene1Title";
@@ -16,7 +19,7 @@ export interface AndalusEpisodeProps {
 export const AndalusEpisode: React.FC<AndalusEpisodeProps> = ({ data }) => {
   return (
     <AbsoluteFill>
-      {/* Persistent archival parchment canvas and manuscript border */}
+      {/* Persistent archival parchment canvas, grain texture, and manuscript border */}
       <ManuscriptFrame footerNote={data.meta.footerNote} />
 
       {/* Scene 1 — Opening Title (0s–6s, frames 0–180) */}
@@ -34,7 +37,7 @@ export const AndalusEpisode: React.FC<AndalusEpisodeProps> = ({ data }) => {
         <Scene3Pillars data={data.scene3} />
       </Sequence>
 
-      {/* Scene 4 — Umayyad Lineage Flow (35s–46s, frames 1050–1380) */}
+      {/* Scene 4 — Connected Lineage / Concepts Flow (35s–46s, frames 1050–1380) */}
       <Sequence from={1050} durationInFrames={330} name="Scene4-LineageFlow">
         <Scene4Lineage data={data.scene4} />
       </Sequence>
@@ -47,6 +50,18 @@ export const AndalusEpisode: React.FC<AndalusEpisodeProps> = ({ data }) => {
   );
 };
 
-export const AndalusPilot: React.FC = () => {
-  return <AndalusEpisode data={episodeData as EpisodeData} />;
-};
+export const AndalusPilot: React.FC = () => (
+  <AndalusEpisode data={ep1Data as EpisodeData} />
+);
+
+export const AndalusEp2: React.FC = () => (
+  <AndalusEpisode data={ep2Data as EpisodeData} />
+);
+
+export const AndalusEp3: React.FC = () => (
+  <AndalusEpisode data={ep3Data as EpisodeData} />
+);
+
+export const AndalusEp4: React.FC = () => (
+  <AndalusEpisode data={ep4Data as EpisodeData} />
+);

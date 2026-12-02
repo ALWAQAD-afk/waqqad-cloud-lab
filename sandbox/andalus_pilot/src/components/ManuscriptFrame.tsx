@@ -27,8 +27,30 @@ export const ManuscriptFrame: React.FC<ManuscriptFrameProps> = ({
         width={w}
         height={h}
         viewBox={`0 0 ${w} ${h}`}
-        style={{ position: "absolute", inset: 0 }}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
       >
+        <defs>
+          <filter id="parchmentGrain" x="0%" y="0%" width="100%" height="100%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.72"
+              numOctaves="3"
+              stitchTiles="stitch"
+            />
+            <feColorMatrix type="saturate" values="0" />
+          </filter>
+        </defs>
+
+        {/* Ultra-subtle tactile archival parchment grain */}
+        <rect
+          x={0}
+          y={0}
+          width={w}
+          height={h}
+          filter="url(#parchmentGrain)"
+          opacity={0.035}
+        />
+
         {/* Outer archival hairline */}
         <rect
           x={inset}

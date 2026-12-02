@@ -9,9 +9,9 @@ on:
         default: "sandbox/andalus_pilot"
         type: string
       composition_id:
-        description: "Remotion composition ID to render"
+        description: "Remotion composition ID to render (or 'ALL' to render all compositions in render.json)"
         required: true
-        default: "AndalusPilot"
+        default: "ALL"
         type: string
   push:
     branches:
@@ -40,7 +40,7 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Detect Remotion project and composition
+      - name: Detect Remotion project and compositions
         id: detect
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -58,16 +58,52 @@ jobs:
                   for k, v in kv.items():
                       fh.write(f"{k}={v}\n")
 
+          def discover_compositions(proj_path: pathlib.Path) -> list[str]:
+              render_cfg = proj_path / "render.json"
+              if render_cfg.is_file():
+                  cfg = json.loads(render_cfg.read_text(encoding="utf-8"))
+                  if isinstance(cfg.get("compositions"), list):
+                      comps = [str(c).strip() for c in cfg["compositions"] if str(c).strip()]
+                      if comps:
+                          return comps
+                  single = str(cfg.get("composition_id", "")).strip()
+                  if single:
+                      return [single]
+
+              root_tsx = proj_path / "src" / "Root.tsx"
+              if root_tsx.is_file():
+                  matches = re.findall(
+                      r"<Composition\b[^>]*\bid\s*=\s*[\"']([^\"']+)[\"']",
+                      root_tsx.read_text(encoding="utf-8"),
+                      re.DOTALL,
+                  )
+                  comps = [m.strip() for m in matches if m.strip()]
+                  if comps:
+                      return [comps[0]]
+              return []
+
           event = os.environ.get("EVENT_NAME", "")
           if event == "workflow_dispatch":
               project_dir = os.environ["INPUT_PROJECT_DIR"].strip().rstrip("/")
-              composition_id = os.environ["INPUT_COMPOSITION_ID"].strip()
+              raw_comp = os.environ["INPUT_COMPOSITION_ID"].strip()
+              proj_path = pathlib.Path(project_dir)
+              if raw_comp.upper() == "ALL":
+                  compositions = discover_compositions(proj_path)
+              else:
+                  compositions = [raw_comp]
+              if not compositions:
+                  print(f"Error: Could not find any compositions in {project_dir}", file=sys.stderr)
+                  sys.exit(1)
+              artifact_name = (
+                  f"remotion-{proj_path.name}" if len(compositions) > 1 else f"remotion-{compositions[0]}"
+              )
               emit({
                   "should_run": "true",
                   "project_dir": project_dir,
-                  "composition_id": composition_id,
+                  "compositions": " ".join(compositions),
+                  "artifact_name": artifact_name,
               })
-              print(f"Manual dispatch: project_dir={project_dir}, composition_id={composition_id}")
+              print(f"Manual dispatch: project_dir={project_dir}, compositions={compositions}")
               sys.exit(0)
 
           # Push event: detect changed sandbox/<project> folders containing package.json
@@ -100,33 +136,21 @@ jobs:
           project_dir = changed_projects[0]
           proj_path = pathlib.Path(project_dir)
 
-          composition_id = ""
-          render_cfg = proj_path / "render.json"
-          if render_cfg.is_file():
-              cfg = json.loads(render_cfg.read_text(encoding="utf-8"))
-              composition_id = str(cfg.get("composition_id", "")).strip()
-
-          if not composition_id:
-              root_tsx = proj_path / "src" / "Root.tsx"
-              if root_tsx.is_file():
-                  match = re.search(
-                      r"<Composition\b[^>]*\bid\s*=\s*[\"']([^\"']+)[\"']",
-                      root_tsx.read_text(encoding="utf-8"),
-                      re.DOTALL,
-                  )
-                  if match:
-                      composition_id = match.group(1).strip()
-
-          if not composition_id:
-              print(f"Error: Could not auto-detect composition_id in {project_dir}", file=sys.stderr)
+          compositions = discover_compositions(proj_path)
+          if not compositions:
+              print(f"Error: Could not auto-detect compositions in {project_dir}", file=sys.stderr)
               sys.exit(1)
 
+          artifact_name = (
+              f"remotion-{proj_path.name}" if len(compositions) > 1 else f"remotion-{compositions[0]}"
+          )
           emit({
               "should_run": "true",
               "project_dir": project_dir,
-              "composition_id": composition_id,
+              "compositions": " ".join(compositions),
+              "artifact_name": artifact_name,
           })
-          print(f"Auto-detected Remotion target: project_dir={project_dir}, composition_id={composition_id}")
+          print(f"Auto-detected Remotion target: project_dir={project_dir}, compositions={compositions}")
           PY
 
       - name: Cache npm packages
@@ -148,35 +172,39 @@ jobs:
             npm install --no-audit --no-fund
           fi
 
-      - name: Render Remotion composition to MP4
-        if: steps.detect.outputs.should_run == 'true'
-        working-directory: ${{ steps.detect.outputs.project_dir }}
-        run: |
-          set -euo pipefail
-          mkdir -p out
-          npx remotion render src/index.ts "${{ steps.detect.outputs.composition_id }}" "out/${{ steps.detect.outputs.composition_id }}.mp4" \
-            --browser-executable=/usr/bin/chromium \
-            --gl=angle
-          ls -lh "out/${{ steps.detect.outputs.composition_id }}.mp4"
-
-      - name: Deliver MP4 (Tier 2 GitHub Release + Tier 1 Telegram)
+      - name: Render & Deliver all compositions (Tier 2 GitHub Release + Tier 1 Telegram)
         if: steps.detect.outputs.should_run == 'true'
         env:
+          PROJECT_DIR: ${{ steps.detect.outputs.project_dir }}
+          COMPOSITIONS: ${{ steps.detect.outputs.compositions }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/deliver_render.py \
-            --mp4 "${{ steps.detect.outputs.project_dir }}/out/${{ steps.detect.outputs.composition_id }}.mp4" \
-            --asset-name "${{ steps.detect.outputs.composition_id }}.mp4" \
-            --project-name "${{ steps.detect.outputs.project_dir }}" \
-            --title "${{ steps.detect.outputs.composition_id }}"
+          mkdir -p "${PROJECT_DIR}/out"
+          for COMP_ID in ${COMPOSITIONS}; do
+            echo "========================================"
+            echo "Rendering composition: ${COMP_ID}"
+            echo "========================================"
+            (
+              cd "${PROJECT_DIR}"
+              npx remotion render src/index.ts "${COMP_ID}" "out/${COMP_ID}.mp4" \
+                --browser-executable=/usr/bin/chromium \
+                --gl=angle
+              ls -lh "out/${COMP_ID}.mp4"
+            )
+            python3 .github/scripts/deliver_render.py \
+              --mp4 "${PROJECT_DIR}/out/${COMP_ID}.mp4" \
+              --asset-name "${COMP_ID}.mp4" \
+              --project-name "${PROJECT_DIR}" \
+              --title "${COMP_ID}"
+          done
 
-      - name: Upload rendered MP4 artifact (Tier 3 Backup)
+      - name: Upload rendered MP4 artifacts (Tier 3 Backup)
         if: steps.detect.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: remotion-${{ steps.detect.outputs.composition_id }}
+          name: ${{ steps.detect.outputs.artifact_name }}
           path: ${{ steps.detect.outputs.project_dir }}/out/*.mp4
           retention-days: 30

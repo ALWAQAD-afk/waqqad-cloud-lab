@@ -53,3 +53,12 @@ export const getSceneEnvelopeOpacity = (
   );
   return Math.min(fadeIn, fadeOut);
 };
+
+export const getKenBurnsScale = (
+  frame: number,
+  durationInFrames: number
+): number =>
+  interpolate(frame, [0, durationInFrames], [1.0, 1.03], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });

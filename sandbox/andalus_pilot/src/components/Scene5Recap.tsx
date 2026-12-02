@@ -12,6 +12,7 @@ import {
   EASE_EDITORIAL,
   FONTS,
   LAYOUT,
+  getKenBurnsScale,
   getSceneEnvelopeOpacity,
 } from "../theme";
 
@@ -24,6 +25,7 @@ export const Scene5Recap: React.FC<Scene5RecapProps> = ({ data }) => {
   const { fps, durationInFrames } = useVideoConfig();
 
   const envelope = getSceneEnvelopeOpacity(frame, durationInFrames, 14, 18);
+  const kenBurns = getKenBurnsScale(frame, durationInFrames);
 
   // Heading entrance
   const headerOpacity = interpolate(frame, [0, 22], [0, 1], {
@@ -48,14 +50,24 @@ export const Scene5Recap: React.FC<Scene5RecapProps> = ({ data }) => {
       dir="rtl"
       lang="ar"
       style={{
-        padding: LAYOUT.safePadding,
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "center",
-        alignItems: "center",
+        overflow: "hidden",
         opacity: envelope,
       }}
     >
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          padding: LAYOUT.safePadding,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          alignItems: "center",
+          boxSizing: "border-box",
+          transform: `scale(${kenBurns})`,
+          transformOrigin: "center center",
+        }}
+      >
       {/* Centered Section Heading */}
       <div
         style={{
@@ -233,6 +245,7 @@ export const Scene5Recap: React.FC<Scene5RecapProps> = ({ data }) => {
             </React.Fragment>
           );
         })}
+      </div>
       </div>
     </AbsoluteFill>
   );

@@ -12,6 +12,7 @@ import {
   EASE_EDITORIAL,
   FONTS,
   LAYOUT,
+  getKenBurnsScale,
   getSceneEnvelopeOpacity,
 } from "../theme";
 
@@ -25,6 +26,7 @@ export const Scene1Title: React.FC<Scene1TitleProps> = ({ data, meta }) => {
   const { fps, durationInFrames } = useVideoConfig();
 
   const envelope = getSceneEnvelopeOpacity(frame, durationInFrames, 12, 18);
+  const kenBurns = getKenBurnsScale(frame, durationInFrames);
 
   // Subtle Andalusian pointed-arch hairline drawing (0s -> 2.4s)
   const archDraw = interpolate(frame, [4, 72], [0, 1], {
@@ -92,12 +94,24 @@ export const Scene1Title: React.FC<Scene1TitleProps> = ({ data, meta }) => {
       dir="rtl"
       lang="ar"
       style={{
-        padding: LAYOUT.safePadding,
-        justifyContent: "center",
-        alignItems: "center",
+        overflow: "hidden",
         opacity: envelope,
       }}
     >
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          height: "100%",
+          padding: LAYOUT.safePadding,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          boxSizing: "border-box",
+          transform: `scale(${kenBurns})`,
+          transformOrigin: "center center",
+        }}
+      >
       {/* Background Andalusian pointed-arch hairline motif */}
       <svg
         width={1920}
@@ -268,6 +282,7 @@ export const Scene1Title: React.FC<Scene1TitleProps> = ({ data, meta }) => {
         >
           {data.subtitle}
         </p>
+      </div>
       </div>
     </AbsoluteFill>
   );

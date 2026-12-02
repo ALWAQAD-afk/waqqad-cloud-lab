@@ -12,6 +12,7 @@ import {
   EASE_EDITORIAL,
   FONTS,
   LAYOUT,
+  getKenBurnsScale,
   getSceneEnvelopeOpacity,
 } from "../theme";
 import { RichText } from "./RichText";
@@ -25,6 +26,7 @@ export const Scene2Timeline: React.FC<Scene2TimelineProps> = ({ data }) => {
   const { fps, durationInFrames } = useVideoConfig();
 
   const envelope = getSceneEnvelopeOpacity(frame, durationInFrames, 14, 16);
+  const kenBurns = getKenBurnsScale(frame, durationInFrames);
 
   const milestones = data.milestones;
   const count = milestones.length;
@@ -50,10 +52,10 @@ export const Scene2Timeline: React.FC<Scene2TimelineProps> = ({ data }) => {
 
   // Track geometry inside 1760px safe width (RTL: index 0 on the right, index 3 on the left)
   const svgW = 1760;
-  const svgH = 210;
-  const trackY = 128;
-  const rightX = 1520;
-  const leftX = 240;
+  const svgH = 220;
+  const trackY = 148;
+  const rightX = 1530;
+  const leftX = 230;
   const stepX = count > 1 ? (rightX - leftX) / (count - 1) : 0;
 
   const nodePositions = milestones.map((_, idx) => rightX - idx * stepX);
@@ -99,277 +101,297 @@ export const Scene2Timeline: React.FC<Scene2TimelineProps> = ({ data }) => {
       dir="rtl"
       lang="ar"
       style={{
-        padding: LAYOUT.safePadding,
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
+        overflow: "hidden",
         opacity: envelope,
       }}
     >
-      {/* Top Section Header */}
       <div
         style={{
+          width: "100%",
+          height: "100%",
+          padding: LAYOUT.safePadding,
           display: "flex",
+          flexDirection: "column",
           justifyContent: "space-between",
-          alignItems: "flex-end",
-          borderBottom: `1px solid ${COLORS.hairline}`,
-          paddingBottom: 22,
-          opacity: headerOpacity,
-          transform: `translateY(${headerDrift}px)`,
+          boxSizing: "border-box",
+          transform: `scale(${kenBurns})`,
+          transformOrigin: "center center",
         }}
       >
-        <div>
+        {/* Top Section Header */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-end",
+            borderBottom: `1px solid ${COLORS.hairline}`,
+            paddingBottom: 20,
+            opacity: headerOpacity,
+            transform: `translateY(${headerDrift}px)`,
+          }}
+        >
+          <div>
+            <div
+              style={{
+                fontFamily: FONTS.meta,
+                fontSize: 24,
+                fontWeight: 500,
+                color: COLORS.gold,
+                marginBottom: 8,
+              }}
+            >
+              {data.eyebrow}
+            </div>
+            <h2
+              style={{
+                margin: 0,
+                fontFamily: FONTS.display,
+                fontSize: 52,
+                fontWeight: 700,
+                color: COLORS.ink,
+                lineHeight: 1.3,
+              }}
+            >
+              {data.heading}
+            </h2>
+          </div>
+
+          {/* Clean editorial step counter */}
           <div
             style={{
               fontFamily: FONTS.meta,
-              fontSize: 22,
+              fontSize: 26,
               fontWeight: 500,
-              color: COLORS.gold,
-              marginBottom: 8,
+              color: COLORS.sepia,
+              direction: "ltr",
             }}
           >
-            {data.eyebrow}
+            <span style={{ color: COLORS.emerald, fontWeight: 700 }}>
+              0{activeIndex + 1}
+            </span>
+            <span style={{ color: COLORS.hairline, margin: "0 10px" }}>/</span>
+            <span>0{count}</span>
           </div>
-          <h2
-            style={{
-              margin: 0,
-              fontFamily: FONTS.display,
-              fontSize: 50,
-              fontWeight: 700,
-              color: COLORS.ink,
-              lineHeight: 1.3,
-            }}
-          >
-            {data.heading}
-          </h2>
         </div>
 
-        {/* Clean editorial step counter */}
+        {/* Middle Horizontal RTL SVG Timeline */}
         <div
           style={{
-            fontFamily: FONTS.meta,
-            fontSize: 24,
-            fontWeight: 500,
-            color: COLORS.sepia,
-            direction: "ltr",
+            position: "relative",
+            width: svgW,
+            height: svgH,
+            marginTop: 12,
+            marginBottom: 4,
           }}
         >
-          <span style={{ color: COLORS.emerald, fontWeight: 700 }}>
-            0{activeIndex + 1}
-          </span>
-          <span style={{ color: COLORS.hairline, margin: "0 10px" }}>/</span>
-          <span>0{count}</span>
-        </div>
-      </div>
-
-      {/* Middle Horizontal RTL SVG Timeline */}
-      <div
-        style={{
-          position: "relative",
-          width: svgW,
-          height: svgH,
-          marginTop: 18,
-          marginBottom: 8,
-        }}
-      >
-        {/* Date labels positioned cleanly above each node */}
-        {milestones.map((m, idx) => {
-          const isActive = idx === activeIndex;
-          const isPassed = idx < activeIndex;
-          const x = nodePositions[idx];
-          const labelScale = isActive
-            ? interpolate(localFrame, [0, 20], [1, 1.07], {
-                extrapolateLeft: "clamp",
-                extrapolateRight: "clamp",
-                easing: EASE_EDITORIAL,
-              })
-            : 1;
-
-          return (
-            <div
-              key={idx}
-              style={{
-                position: "absolute",
-                left: x - 185,
-                top: 16,
-                width: 370,
-                textAlign: "center",
-                fontFamily: FONTS.meta,
-                fontSize: isActive ? 30 : 25,
-                fontWeight: isActive ? 700 : 500,
-                color: isActive
-                  ? COLORS.emerald
-                  : isPassed
-                  ? COLORS.ink
-                  : COLORS.sepia,
-                opacity: isActive ? 1 : isPassed ? 0.78 : 0.45,
-                transform: `scale(${labelScale})`,
-                transformOrigin: "center bottom",
-                lineHeight: 1.35,
-              }}
-            >
-              {m.date}
-            </div>
-          );
-        })}
-
-        <svg
-          width={svgW}
-          height={svgH}
-          viewBox={`0 0 ${svgW} ${svgH}`}
-          style={{ position: "absolute", inset: 0 }}
-        >
-          {/* Full base hairline track */}
-          <line
-            x1={rightX}
-            y1={trackY}
-            x2={leftX}
-            y2={trackY}
-            stroke={COLORS.hairline}
-            strokeWidth={2.5}
-          />
-
-          {/* Subtle RTL directional arrowhead at leftmost end */}
-          <polyline
-            points={`${leftX + 12},${trackY - 7} ${leftX - 2},${trackY} ${leftX + 12},${trackY + 7}`}
-            fill="none"
-            stroke={activeIndex === count - 1 ? COLORS.emerald : COLORS.hairline}
-            strokeWidth={2}
-          />
-
-          {/* Animated active emerald-gold track (draws Right -> Left) */}
-          <defs>
-            <linearGradient id="andalusTrackGrad" x1="100%" y1="0%" x2="0%" y2="0%">
-              <stop offset="0%" stopColor={COLORS.gold} />
-              <stop offset="100%" stopColor={COLORS.emerald} />
-            </linearGradient>
-          </defs>
-          <line
-            x1={rightX}
-            y1={trackY}
-            x2={currentTipX}
-            y2={trackY}
-            stroke="url(#andalusTrackGrad)"
-            strokeWidth={4}
-            strokeLinecap="round"
-          />
-
-          {/* Timeline milestone nodes */}
-          {milestones.map((_, idx) => {
-            const x = nodePositions[idx];
+          {/* Date labels positioned cleanly above each node */}
+          {milestones.map((m, idx) => {
             const isActive = idx === activeIndex;
             const isPassed = idx < activeIndex;
-
-            const haloRadius = isActive
-              ? interpolate(localFrame, [0, 32], [14, 28], {
+            const x = nodePositions[idx];
+            const labelScale = isActive
+              ? interpolate(localFrame, [0, 20], [1, 1.06], {
                   extrapolateLeft: "clamp",
                   extrapolateRight: "clamp",
                   easing: EASE_EDITORIAL,
                 })
-              : 0;
+              : 1;
 
             return (
-              <g key={idx}>
-                {/* Calm outer halo for active milestone */}
-                {isActive ? (
+              <div
+                key={idx}
+                style={{
+                  position: "absolute",
+                  left: x - 200,
+                  top: 8,
+                  width: 400,
+                  height: 92,
+                  display: "flex",
+                  alignItems: "flex-end",
+                  justifyContent: "center",
+                  textAlign: "center",
+                  fontFamily: FONTS.meta,
+                  fontSize: isActive ? 31 : 26,
+                  fontWeight: isActive ? 700 : 500,
+                  color: isActive
+                    ? COLORS.emerald
+                    : isPassed
+                    ? COLORS.ink
+                    : COLORS.sepia,
+                  opacity: isActive ? 1 : isPassed ? 0.78 : 0.45,
+                  transform: `scale(${labelScale})`,
+                  transformOrigin: "center bottom",
+                  lineHeight: 1.3,
+                }}
+              >
+                {m.date}
+              </div>
+            );
+          })}
+
+          <svg
+            width={svgW}
+            height={svgH}
+            viewBox={`0 0 ${svgW} ${svgH}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Full base hairline track */}
+            <line
+              x1={rightX}
+              y1={trackY}
+              x2={leftX}
+              y2={trackY}
+              stroke={COLORS.hairline}
+              strokeWidth={2.5}
+            />
+
+            {/* Subtle RTL directional arrowhead at leftmost end */}
+            <polyline
+              points={`${leftX + 12},${trackY - 7} ${leftX - 2},${trackY} ${leftX + 12},${trackY + 7}`}
+              fill="none"
+              stroke={
+                activeIndex === count - 1 ? COLORS.emerald : COLORS.hairline
+              }
+              strokeWidth={2}
+            />
+
+            {/* Animated active emerald-gold track (draws Right -> Left) */}
+            <defs>
+              <linearGradient
+                id="andalusTrackGrad"
+                x1="100%"
+                y1="0%"
+                x2="0%"
+                y2="0%"
+              >
+                <stop offset="0%" stopColor={COLORS.gold} />
+                <stop offset="100%" stopColor={COLORS.emerald} />
+              </linearGradient>
+            </defs>
+            <line
+              x1={rightX}
+              y1={trackY}
+              x2={currentTipX}
+              y2={trackY}
+              stroke="url(#andalusTrackGrad)"
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+
+            {/* Timeline milestone nodes */}
+            {milestones.map((_, idx) => {
+              const x = nodePositions[idx];
+              const isActive = idx === activeIndex;
+              const isPassed = idx < activeIndex;
+
+              const haloRadius = isActive
+                ? interpolate(localFrame, [0, 32], [14, 28], {
+                    extrapolateLeft: "clamp",
+                    extrapolateRight: "clamp",
+                    easing: EASE_EDITORIAL,
+                  })
+                : 0;
+
+              return (
+                <g key={idx}>
+                  {isActive ? (
+                    <circle
+                      cx={x}
+                      cy={trackY}
+                      r={haloRadius}
+                      fill={COLORS.emeraldTint}
+                      stroke={COLORS.gold}
+                      strokeWidth={1.2}
+                      opacity={0.85}
+                    />
+                  ) : null}
+
                   <circle
                     cx={x}
                     cy={trackY}
-                    r={haloRadius}
-                    fill={COLORS.emeraldTint}
-                    stroke={COLORS.gold}
-                    strokeWidth={1.2}
-                    opacity={0.85}
+                    r={isActive ? 13 : 9}
+                    fill={COLORS.parchment}
+                    stroke={
+                      isActive || isPassed ? COLORS.emerald : COLORS.hairline
+                    }
+                    strokeWidth={isActive ? 3.5 : 2.5}
                   />
-                ) : null}
 
-                {/* Node body */}
-                <circle
-                  cx={x}
-                  cy={trackY}
-                  r={isActive ? 13 : 9}
-                  fill={COLORS.parchment}
-                  stroke={
-                    isActive || isPassed ? COLORS.emerald : COLORS.hairline
-                  }
-                  strokeWidth={isActive ? 3.5 : 2.5}
-                />
-
-                {/* Inner gold core for active / emerald dot for passed */}
-                {isActive ? (
-                  <circle cx={x} cy={trackY} r={5} fill={COLORS.gold} />
-                ) : isPassed ? (
-                  <circle cx={x} cy={trackY} r={4} fill={COLORS.emerald} />
-                ) : null}
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-
-      {/* Bottom Open Editorial Caption Stage (no boxed card) */}
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          textAlign: "center",
-          paddingBottom: 42,
-          opacity: captionOpacity,
-          transform: `translateY(${captionDrift}px)`,
-        }}
-      >
-        {/* Active Milestone Date Accent */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 16,
-            marginBottom: 24,
-          }}
-        >
-          <div
-            style={{
-              width: 48,
-              height: 1.5,
-              backgroundColor: COLORS.gold,
-            }}
-          />
-          <span
-            style={{
-              fontFamily: FONTS.meta,
-              fontSize: 32,
-              fontWeight: 700,
-              color: COLORS.gold,
-            }}
-          >
-            {activeMilestone.date}
-          </span>
-          <div
-            style={{
-              width: 48,
-              height: 1.5,
-              backgroundColor: COLORS.gold,
-            }}
-          />
+                  {isActive ? (
+                    <circle cx={x} cy={trackY} r={5} fill={COLORS.gold} />
+                  ) : isPassed ? (
+                    <circle cx={x} cy={trackY} r={4} fill={COLORS.emerald} />
+                  ) : null}
+                </g>
+              );
+            })}
+          </svg>
         </div>
 
-        {/* Historical Narration Text */}
-        <p
+        {/* Bottom Open Editorial Caption Stage (mobile-friendly +21% scale) */}
+        <div
           style={{
-            margin: 0,
-            maxWidth: 1360,
-            fontFamily: FONTS.body,
-            fontSize: 48,
-            fontWeight: 400,
-            color: COLORS.ink,
-            lineHeight: 1.65,
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            paddingBottom: 26,
+            opacity: captionOpacity,
+            transform: `translateY(${captionDrift}px)`,
           }}
         >
-          <RichText text={activeMilestone.description} />
-        </p>
+          {/* Active Milestone Date Accent */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 18,
+              marginBottom: 24,
+            }}
+          >
+            <div
+              style={{
+                width: 52,
+                height: 1.5,
+                backgroundColor: COLORS.gold,
+              }}
+            />
+            <span
+              style={{
+                fontFamily: FONTS.meta,
+                fontSize: 36,
+                fontWeight: 700,
+                color: COLORS.gold,
+              }}
+            >
+              {activeMilestone.date}
+            </span>
+            <div
+              style={{
+                width: 52,
+                height: 1.5,
+                backgroundColor: COLORS.gold,
+              }}
+            />
+          </div>
+
+          {/* Historical Narration Text (+21% mobile-friendly scale) */}
+          <p
+            style={{
+              margin: 0,
+              maxWidth: 1580,
+              fontFamily: FONTS.body,
+              fontSize: 58,
+              fontWeight: 400,
+              color: COLORS.ink,
+              lineHeight: 1.56,
+            }}
+          >
+            <RichText text={activeMilestone.description} />
+          </p>
+        </div>
       </div>
     </AbsoluteFill>
   );
