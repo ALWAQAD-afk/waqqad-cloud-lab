@@ -1,0 +1,22 @@
+{
+  "name": "waqqad-maqamat-hamadhani",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Repeatable, calm classical Remotion template for Maqamat Badi' al-Zaman al-Hamadhani",
+  "scripts": {
+    "postinstall": "python3 scripts/prepare_episode.py --all",
+    "prepare:episodes": "python3 scripts/prepare_episode.py --all",
+    "render:preview": "remotion render src/index.ts QaridiyyahPreview15s out/QaridiyyahPreview15s.mp4",
+    "render:qaridiyyah": "remotion render src/index.ts Qaridiyyah out/Qaridiyyah.mp4"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.240",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.240"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "typescript": "^5.7.2"
+  }
+}
