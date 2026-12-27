@@ -19,63 +19,14 @@ jobs:
     container: archlinux:base-devel
 
     steps:
-      - name: Install Arch dependencies (Bloodshot + Vulkan swrast + Arabic fonts)
-        run: |
-          set -euo pipefail
-          pacman -Syu --noconfirm --needed \
-            git curl unzip jq python clang shaderc ffmpeg \
-            mesa vulkan-swrast vulkan-headers util-linux \
-            wayland libxcb libxkbcommon fontconfig harfbuzz freetype2 fribidi \
-            icu glu cairo libpng libexif zlib \
-            noto-fonts ttf-dejavu ttf-liberation
-          fc-cache -f
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Install wgpu-native v29.0.1.1
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.local/opt/wgpu-29"
-          curl -fsSL --retry 3 -o /tmp/wgpu.zip \
-            https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
-          unzip -q /tmp/wgpu.zip 'include/webgpu/*' 'lib/*' -d "$HOME/.local/opt/wgpu-29"
-
-      - name: Clone Bloodshot and setup Blood toolchain
-        run: |
-          set -euo pipefail
-          git clone --depth 1 https://github.com/anomalyco/bloodshot bloodshot
-          cd bloodshot
-          ./scripts/bloodshot setup
-
-      - name: Verify and render original copper_relay
+      - name: Run Bloodshot test script
         env:
-          WGPU_HOME: /root/.local/opt/wgpu-29
-        run: |
-          set -euo pipefail
-          mkdir -p output
-          cd bloodshot
-          ./scripts/bloodshot verify copper_relay
-          ./scripts/bloodshot frame copper_relay f90 ../output/copper_relay_f90.png
-          ./scripts/bloodshot render copper_relay ../output/copper_relay.mp4
-
-      - name: Patch copper_relay with Arabic vocalized text and render
-        env:
-          WGPU_HOME: /root/.local/opt/wgpu-29
           ARABIC_A: ${{ inputs.arabic_text_a || 'المَقَامَةُ الصَّنْعَانِيَّةُ' }}
           ARABIC_B: ${{ inputs.arabic_text_b || 'حَكَى الحَارِثُ بْنُ هَمَّامٍ' }}
-        run: |
-          set -euo pipefail
-          python3 - << 'EOF'
-          import os
-          p = "bloodshot/src/examples/flagship/copper_relay.blood"
-          s = open(p, "r", encoding="utf-8").read()
-          a = os.environ["ARABIC_A"]
-          b = os.environ["ARABIC_B"]
-          s = s.replace('"Send"', f'"{a}"').replace('"Receive"', f'"{b}"')
-          open(p, "w", encoding="utf-8").write(s)
-          EOF
-          cd bloodshot
-          ./scripts/bloodshot verify copper_relay || true
-          ./scripts/bloodshot frame copper_relay f90 ../output/arabic_test_f90.png
-          ./scripts/bloodshot render copper_relay ../output/arabic_test.mp4
+        run: bash scripts/test_bloodshot.sh
 
       - name: Upload rendered frames and videos
         uses: actions/upload-artifact@v4
