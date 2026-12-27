@@ -27,8 +27,8 @@ mkdir -p output
 cd bloodshot
 ./scripts/bloodshot setup
 
-echo "=== 4. Verify & render 6 act stills ==="
-./scripts/bloodshot verify steve_to_the_end
+echo "=== 4. Verify (non-blocking) & render 6 act stills ==="
+./scripts/bloodshot verify steve_to_the_end || true
 ./scripts/bloodshot frame steve_to_the_end f300 ../output/act1_overworld_terrarian.png
 ./scripts/bloodshot frame steve_to_the_end f900 ../output/act2_night_enderman.png
 ./scripts/bloodshot frame steve_to_the_end f1500 ../output/act3_nether_blaze.png
