@@ -1,0 +1,580 @@
+/// Steve's Journey to The End (featuring a Terrarian encounter).
+/// 60-second wordless 2D pixel-cinema adventure across 6 acts at 120 BPM.
+/// Stage coordinates: 960 x 540 points. Zero text/fonts, 100% procedural shapes & BeatGrid audio.
+namespace bloodshot.steve_to_the_end
+
+// Palette
+priv const SKY_DAY_TOP: ui.Color = ui.Color.srgb(58u8, 134u8, 232u8, 1.0)
+priv const SKY_DAY_BOT: ui.Color = ui.Color.srgb(142u8, 204u8, 255u8, 1.0)
+priv const SKY_SUNSET: ui.Color = ui.Color.srgb(236u8, 118u8, 68u8, 1.0)
+priv const SKY_NIGHT_TOP: ui.Color = ui.Color.srgb(12u8, 16u8, 36u8, 1.0)
+priv const SKY_NIGHT_BOT: ui.Color = ui.Color.srgb(26u8, 32u8, 66u8, 1.0)
+priv const NETHER_TOP: ui.Color = ui.Color.srgb(38u8, 8u8, 12u8, 1.0)
+priv const NETHER_BOT: ui.Color = ui.Color.srgb(104u8, 22u8, 18u8, 1.0)
+priv const STONE_BG: ui.Color = ui.Color.srgb(24u8, 26u8, 32u8, 1.0)
+priv const END_SKY: ui.Color = ui.Color.srgb(10u8, 7u8, 18u8, 1.0)
+priv const END_NEBULA: ui.Color = ui.Color.srgb(42u8, 18u8, 68u8, 1.0)
+
+priv const GRASS: ui.Color = ui.Color.srgb(88u8, 164u8, 62u8, 1.0)
+priv const GRASS_DARK: ui.Color = ui.Color.srgb(42u8, 84u8, 42u8, 1.0)
+priv const DIRT: ui.Color = ui.Color.srgb(118u8, 78u8, 46u8, 1.0)
+priv const WOOD: ui.Color = ui.Color.srgb(102u8, 68u8, 38u8, 1.0)
+priv const LEAVES: ui.Color = ui.Color.srgb(52u8, 128u8, 48u8, 1.0)
+priv const STONE: ui.Color = ui.Color.srgb(96u8, 100u8, 110u8, 1.0)
+priv const STONE_DARK: ui.Color = ui.Color.srgb(54u8, 58u8, 66u8, 1.0)
+priv const NETHERRACK: ui.Color = ui.Color.srgb(112u8, 44u8, 42u8, 1.0)
+priv const FORTRESS: ui.Color = ui.Color.srgb(52u8, 26u8, 32u8, 1.0)
+priv const LAVA: ui.Color = ui.Color.srgb(255u8, 114u8, 28u8, 1.0)
+priv const LAVA_BRIGHT: ui.Color = ui.Color.srgb(255u8, 212u8, 72u8, 1.0)
+priv const END_STONE: ui.Color = ui.Color.srgb(218u8, 214u8, 152u8, 1.0)
+priv const END_STONE_DARK: ui.Color = ui.Color.srgb(172u8, 166u8, 112u8, 1.0)
+priv const OBSIDIAN: ui.Color = ui.Color.srgb(22u8, 16u8, 34u8, 1.0)
+priv const OBSIDIAN_EDGE: ui.Color = ui.Color.srgb(58u8, 36u8, 88u8, 1.0)
+
+// Characters & items
+priv const STEVE_SKIN: ui.Color = ui.Color.srgb(198u8, 146u8, 112u8, 1.0)
+priv const STEVE_HAIR: ui.Color = ui.Color.srgb(74u8, 46u8, 28u8, 1.0)
+priv const STEVE_SHIRT: ui.Color = ui.Color.srgb(36u8, 168u8, 184u8, 1.0)
+priv const STEVE_PANTS: ui.Color = ui.Color.srgb(54u8, 66u8, 148u8, 1.0)
+priv const DIAMOND: ui.Color = ui.Color.srgb(92u8, 242u8, 232u8, 1.0)
+
+priv const TERRA_SHIRT: ui.Color = ui.Color.srgb(68u8, 186u8, 82u8, 1.0)
+priv const TERRA_COPPER: ui.Color = ui.Color.srgb(218u8, 128u8, 66u8, 1.0)
+priv const SLIME_GREEN: ui.Color = ui.Color.srgb(88u8, 224u8, 118u8, 1.0)
+
+priv const ENDER_BODY: ui.Color = ui.Color.srgb(18u8, 16u8, 24u8, 1.0)
+priv const ENDER_EYE: ui.Color = ui.Color.srgb(232u8, 112u8, 255u8, 1.0)
+priv const PEARL_TEAL: ui.Color = ui.Color.srgb(36u8, 206u8, 182u8, 1.0)
+priv const EYE_CORE: ui.Color = ui.Color.srgb(180u8, 255u8, 124u8, 1.0)
+priv const PORTAL_PURPLE: ui.Color = ui.Color.srgb(154u8, 56u8, 238u8, 1.0)
+priv const PORTAL_FRAME: ui.Color = ui.Color.srgb(64u8, 116u8, 108u8, 1.0)
+priv const BLAZE_GOLD: ui.Color = ui.Color.srgb(255u8, 208u8, 58u8, 1.0)
+priv const WHITE: ui.Color = ui.Color.srgb(250u8, 250u8, 252u8, 1.0)
+priv const SUN_GOLD: ui.Color = ui.Color.srgb(255u8, 234u8, 128u8, 1.0)
+priv const CLOUD_WHITE: ui.Color = ui.Color.srgb(238u8, 244u8, 252u8, 1.0)
+priv const EMERALD: ui.Color = ui.Color.srgb(66u8, 238u8, 128u8, 1.0)
+
+priv fn clock() -> bloodshot.BeatGrid { bloodshot.BeatGrid.new(120.0) }
+
+priv fn clamp_f(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else { if v > hi { hi } else { v } }
+}
+
+priv fn smooth(u: f32) -> f32 {
+    let c = clamp_f(u, 0.0, 1.0)
+    c * c * (3.0 - 2.0 * c)
+}
+
+priv fn osc(t: u64, period_ns: u64) -> f32 {
+    let r = t % period_ns
+    let u = bloodshot.ramp(r, 0u64, period_ns)
+    if u < 0.5 { u * 2.0 } else { (1.0 - u) * 2.0 }
+}
+
+priv fn sosc(t: u64, period_ns: u64) -> f32 {
+    osc(t, period_ns) * 2.0 - 1.0
+}
+
+priv fn box_px(mut v: ui.View<bloodshot.PreviewMsg>, key: str, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let x1 = clamp_f(x, 0.0, 960.0)
+    let y1 = clamp_f(y, 0.0, 540.0)
+    let x2 = clamp_f(x + w, 0.0, 960.0)
+    let y2 = clamp_f(y + h, 0.0, 540.0)
+    let cw = x2 - x1
+    let ch = y2 - y1
+    if cw > 0.5 {
+        if ch > 0.5 {
+            let _ = bloodshot.draw_panel_spec(mut v, key, ui.Rect.new(x1, y1, cw, ch), bloodshot.PanelSpec { fill: ink })
+        }
+    }
+}
+
+priv fn orb_px(mut v: ui.View<bloodshot.PreviewMsg>, key: str, cx: f32, cy: f32, r: f32, ink: ui.Color) {
+    let x1 = clamp_f(cx - r, 0.0, 960.0)
+    let y1 = clamp_f(cy - r, 0.0, 540.0)
+    let x2 = clamp_f(cx + r, 0.0, 960.0)
+    let y2 = clamp_f(cy + r, 0.0, 540.0)
+    let cw = x2 - x1
+    let ch = y2 - y1
+    if cw > 1.0 {
+        if ch > 1.0 {
+            let rr = if cw < ch { cw * 0.5 } else { ch * 0.5 }
+            let _ = bloodshot.draw_panel_spec(mut v, key, ui.Rect.new(x1, y1, cw, ch), bloodshot.PanelSpec { radius: rr, fill: ink })
+        }
+    }
+}
+
+priv fn draw_steve(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    prefix: str,
+    x: f32,
+    feet_y: f32,
+    stride: f32,
+    has_sword: bool,
+    swing: f32,
+) {
+    let leg_l = stride * 7.0
+    let leg_r = -stride * 7.0
+    let arm_off = -stride * 5.0
+    // Legs
+    box_px(mut v, "${prefix}_ll", x - 9.0 + leg_l * 0.4, feet_y - 34.0, 8.0, 34.0, STEVE_PANTS)
+    box_px(mut v, "${prefix}_lr", x + 1.0 + leg_r * 0.4, feet_y - 34.0, 8.0, 34.0, bloodshot.mix_color(STEVE_PANTS, OBSIDIAN, 0.25))
+    // Torso
+    box_px(mut v, "${prefix}_body", x - 11.0, feet_y - 68.0, 22.0, 34.0, STEVE_SHIRT)
+    // Arms
+    box_px(mut v, "${prefix}_al", x - 18.0, feet_y - 66.0 + arm_off * 0.5, 7.0, 28.0, STEVE_SHIRT)
+    box_px(mut v, "${prefix}_alh", x - 18.0, feet_y - 44.0 + arm_off * 0.5, 7.0, 10.0, STEVE_SKIN)
+    let ra_y = feet_y - 66.0 - swing * 18.0
+    box_px(mut v, "${prefix}_ar", x + 11.0, ra_y, 7.0, 28.0, STEVE_SHIRT)
+    box_px(mut v, "${prefix}_arh", x + 11.0, ra_y + 18.0, 7.0, 10.0, STEVE_SKIN)
+    // Head
+    box_px(mut v, "${prefix}_head", x - 12.0, feet_y - 92.0, 24.0, 24.0, STEVE_SKIN)
+    box_px(mut v, "${prefix}_hair", x - 12.0, feet_y - 92.0, 24.0, 8.0, STEVE_HAIR)
+    box_px(mut v, "${prefix}_eyel", x - 6.0, feet_y - 80.0, 4.0, 4.0, WHITE)
+    box_px(mut v, "${prefix}_eyer", x + 4.0, feet_y - 80.0, 4.0, 4.0, WHITE)
+    box_px(mut v, "${prefix}_pupl", x - 4.0, feet_y - 80.0, 2.0, 4.0, STEVE_PANTS)
+    box_px(mut v, "${prefix}_pupr", x + 6.0, feet_y - 80.0, 2.0, 4.0, STEVE_PANTS)
+    // Diamond sword
+    if has_sword {
+        let sx = x + 18.0 + swing * 14.0
+        let sy = ra_y + 14.0 - swing * 22.0
+        box_px(mut v, "${prefix}_hilt", sx - 2.0, sy, 6.0, 6.0, WOOD)
+        box_px(mut v, "${prefix}_guard", sx - 4.0, sy - 4.0, 12.0, 4.0, OBSIDIAN_EDGE)
+        box_px(mut v, "${prefix}_blade1", sx + 4.0, sy - 16.0, 8.0, 14.0, DIAMOND)
+        box_px(mut v, "${prefix}_blade2", sx + 10.0, sy - 28.0, 8.0, 14.0, DIAMOND)
+        box_px(mut v, "${prefix}_blade3", sx + 16.0, sy - 38.0, 7.0, 12.0, WHITE)
+    }
+}
+
+priv fn draw_terrarian(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    x: f32,
+    feet_y: f32,
+    hop: f32,
+) {
+    let y = feet_y - hop
+    // Boots & legs
+    box_px(mut v, "ter_ll", x - 8.0, y - 30.0, 7.0, 30.0, STEVE_PANTS)
+    box_px(mut v, "ter_lr", x + 1.0, y - 30.0, 7.0, 30.0, STEVE_PANTS)
+    // Green Terraria tunic
+    box_px(mut v, "ter_body", x - 10.0, y - 60.0, 20.0, 30.0, TERRA_SHIRT)
+    box_px(mut v, "ter_arm_l", x - 16.0, y - 56.0, 6.0, 22.0, STEVE_SKIN)
+    box_px(mut v, "ter_arm_r", x + 10.0, y - 56.0, 6.0, 22.0, STEVE_SKIN)
+    // Head & copper helmet
+    box_px(mut v, "ter_head", x - 10.0, y - 82.0, 20.0, 22.0, STEVE_SKIN)
+    box_px(mut v, "ter_helm", x - 12.0, y - 86.0, 24.0, 10.0, TERRA_COPPER)
+    box_px(mut v, "ter_eyel", x - 5.0, y - 73.0, 3.0, 4.0, OBSIDIAN)
+    box_px(mut v, "ter_eyer", x + 2.0, y - 73.0, 3.0, 4.0, OBSIDIAN)
+    // Copper shortsword
+    box_px(mut v, "ter_sw", x - 28.0, y - 48.0, 14.0, 5.0, TERRA_COPPER)
+}
+
+priv fn draw_enderman(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    x: f32,
+    feet_y: f32,
+    pulse: f32,
+    alive: f32,
+) {
+    if alive > 0.05 {
+        let body_c = bloodshot.mix_color(ENDER_BODY, WHITE, pulse)
+        // Long legs
+        box_px(mut v, "em_ll", x - 10.0, feet_y - 64.0, 6.0, 64.0, body_c)
+        box_px(mut v, "em_lr", x + 4.0, feet_y - 64.0, 6.0, 64.0, body_c)
+        // Tall slim torso
+        box_px(mut v, "em_body", x - 12.0, feet_y - 106.0, 24.0, 42.0, body_c)
+        // Long arms
+        box_px(mut v, "em_al", x - 18.0, feet_y - 104.0, 5.0, 58.0, body_c)
+        box_px(mut v, "em_ar", x + 13.0, feet_y - 104.0, 5.0, 58.0, body_c)
+        // Head & glowing purple eyes
+        box_px(mut v, "em_head", x - 13.0, feet_y - 132.0, 26.0, 26.0, body_c)
+        box_px(mut v, "em_eyel", x - 10.0, feet_y - 120.0, 7.0, 4.0, ENDER_EYE)
+        box_px(mut v, "em_eyer", x + 3.0, feet_y - 120.0, 7.0, 4.0, ENDER_EYE)
+    }
+}
+
+priv fn draw_blaze(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    cx: f32,
+    cy: f32,
+    t: u64,
+    hit_flash: f32,
+) {
+    let core_c = bloodshot.mix_color(BLAZE_GOLD, WHITE, hit_flash)
+    let sway = sosc(t, bloodshot.ms(700))
+    // Head
+    box_px(mut v, "blz_head", cx - 14.0, cy - 28.0, 28.0, 28.0, core_c)
+    box_px(mut v, "blz_eyel", cx - 9.0, cy - 16.0, 6.0, 5.0, OBSIDIAN)
+    box_px(mut v, "blz_eyer", cx + 3.0, cy - 16.0, 6.0, 5.0, OBSIDIAN)
+    // Spinning golden blaze rods
+    for i in 0..6 {
+        let off = (i.to_f32() - 2.5) * 14.0 + sway * 10.0
+        let ry = cy + 6.0 + (if i % 2 == 0 { 8.0 } else { -4.0 })
+        box_px(mut v, "blz_rod$i", cx + off, ry, 6.0, 26.0, BLAZE_GOLD)
+    }
+}
+
+priv fn draw_dragon(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    cx: f32,
+    cy: f32,
+    flap: f32,
+) {
+    // Wings
+    let wy = cy - 24.0 - flap * 42.0
+    box_px(mut v, "drg_w1", cx - 96.0, wy, 78.0, 14.0, OBSIDIAN_EDGE)
+    box_px(mut v, "drg_w2", cx - 84.0, wy + 12.0, 62.0, 22.0, OBSIDIAN)
+    box_px(mut v, "drg_w3", cx + 18.0, wy + 6.0, 74.0, 14.0, OBSIDIAN_EDGE)
+    box_px(mut v, "drg_w4", cx + 24.0, wy + 18.0, 58.0, 20.0, OBSIDIAN)
+    // Body & tail
+    box_px(mut v, "drg_body", cx - 34.0, cy - 12.0, 72.0, 24.0, OBSIDIAN)
+    for i in 0..5 {
+        let tx = cx + 38.0 + i.to_f32() * 16.0
+        let ty = cy - 6.0 + flap * (i.to_f32() * 3.0)
+        box_px(mut v, "drg_tail$i", tx, ty, 14.0, 12.0, OBSIDIAN)
+    }
+    // Neck & head
+    box_px(mut v, "drg_neck", cx - 64.0, cy - 16.0, 32.0, 14.0, OBSIDIAN)
+    box_px(mut v, "drg_head", cx - 94.0, cy - 22.0, 32.0, 24.0, OBSIDIAN_EDGE)
+    box_px(mut v, "drg_snout", cx - 112.0, cy - 12.0, 20.0, 14.0, OBSIDIAN)
+    box_px(mut v, "drg_eye", cx - 88.0, cy - 14.0, 9.0, 5.0, ENDER_EYE)
+}
+
+@derive(Copy)
+pub struct QuestRig { pub dummy: f32 }
+
+impl bloodshot.Painter for QuestRig {
+    fn draw(_r: QuestRig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let g = clock()
+
+        let b20 = g.beat_ns(20)
+        let b40 = g.beat_ns(40)
+        let b60 = g.beat_ns(60)
+        let b80 = g.beat_ns(80)
+        let b100 = g.beat_ns(100)
+
+        let root_st = v.style(ui.Style { bg: .Some(END_SKY) })
+        v.stack("root", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.apple_dark())
+
+            if t < b20 {
+                // ACT 1 (0..10s): Overworld & Terrarian Encounter
+                let u = bloodshot.ramp(t, 0u64, b20)
+                let dusk = smooth(bloodshot.ramp(t, g.beat_ns(14), g.beat_ns(6)))
+                let sky_t = bloodshot.mix_color(SKY_DAY_TOP, SKY_SUNSET, dusk)
+                let sky_b = bloodshot.mix_color(SKY_DAY_BOT, SKY_SUNSET, dusk * 0.7)
+                box_px(mut v, "a1_sky1", 0.0, 0.0, 960.0, 260.0, sky_t)
+                box_px(mut v, "a1_sky2", 0.0, 260.0, 960.0, 160.0, sky_b)
+
+                let sun_y = 66.0 + dusk * 160.0
+                box_px(mut v, "a1_sun", 760.0, sun_y, 58.0, 58.0, SUN_GOLD)
+
+                let cshift = u * 120.0
+                box_px(mut v, "a1_cl1", 120.0 + cshift, 78.0, 110.0, 26.0, CLOUD_WHITE)
+                box_px(mut v, "a1_cl2", 420.0 + cshift * 0.7, 112.0, 130.0, 28.0, CLOUD_WHITE)
+
+                box_px(mut v, "a1_grass", 0.0, 410.0, 960.0, 26.0, GRASS)
+                box_px(mut v, "a1_dirt", 0.0, 436.0, 960.0, 104.0, DIRT)
+
+                box_px(mut v, "a1_trunk", 148.0, 290.0, 32.0, 120.0, WOOD)
+                box_px(mut v, "a1_leaf1", 98.0, 210.0, 132.0, 88.0, LEAVES)
+                box_px(mut v, "a1_leaf2", 122.0, 178.0, 84.0, 36.0, GRASS)
+
+                let walk_in = smooth(bloodshot.ramp(t, 0u64, g.beat_ns(8)))
+                let walk_out = smooth(bloodshot.ramp(t, g.beat_ns(13), g.beat_ns(7)))
+                let steve_x = 120.0 + walk_in * 280.0 + walk_out * 480.0
+                let moving = if t < g.beat_ns(8) { 1.0 } else { if t > g.beat_ns(13) { 1.0 } else { 0.0 } }
+                draw_steve(mut v, "a1_st", steve_x, 410.0, sosc(t, bloodshot.ms(380)) * moving, false, 0.0)
+
+                let greet_hop = bloodshot.flash(t, g.beat_ns(9), bloodshot.ms(450)) * 28.0
+                draw_terrarian(mut v, 560.0, 410.0, greet_hop)
+
+                let slime_hop = osc(t, bloodshot.ms(750)) * 34.0
+                orb_px(mut v, "a1_slime", 645.0, 396.0 - slime_hop, 16.0, SLIME_GREEN)
+
+                let gift_u = bloodshot.ramp(t, g.beat_ns(10), g.beat_ns(2))
+                if t >= g.beat_ns(10) {
+                    if t <= g.beat_ns(13) {
+                        let gx = 540.0 - smooth(gift_u) * 125.0
+                        let gy = 345.0 - osc(t, bloodshot.ms(500)) * 24.0
+                        orb_px(mut v, "a1_gift_glow", gx, gy, 16.0, EMERALD)
+                        orb_px(mut v, "a1_gift_core", gx, gy, 7.0, WHITE)
+                    }
+                }
+            } else {
+                if t < b40 {
+                    // ACT 2 (10..20s): Nightfall & Enderman Hunt -> Ender Pearls
+                    box_px(mut v, "a2_sky1", 0.0, 0.0, 960.0, 260.0, SKY_NIGHT_TOP)
+                    box_px(mut v, "a2_sky2", 0.0, 260.0, 960.0, 150.0, SKY_NIGHT_BOT)
+                    box_px(mut v, "a2_moon", 790.0, 54.0, 52.0, 52.0, CLOUD_WHITE)
+                    for i in 0..12 {
+                        let sx = 48.0 + i.to_f32() * 76.0
+                        let sy = 36.0 + (i % 4).to_f32() * 44.0
+                        box_px(mut v, "a2_star$i", sx, sy, 4.0, 4.0, CLOUD_WHITE)
+                    }
+                    box_px(mut v, "a2_grass", 0.0, 410.0, 960.0, 26.0, GRASS_DARK)
+                    box_px(mut v, "a2_dirt", 0.0, 436.0, 960.0, 104.0, DIRT)
+
+                    let dash = smooth(bloodshot.ramp(t, g.beat_ns(24), g.beat_ns(5)))
+                    let collect = smooth(bloodshot.ramp(t, g.beat_ns(33), g.beat_ns(5)))
+                    let steve_x = 180.0 + dash * 320.0 + collect * 160.0
+                    let hit1 = bloodshot.flash(t, g.beat_ns(29), bloodshot.ms(320))
+                    let hit2 = bloodshot.flash(t, g.beat_ns(31), bloodshot.ms(400))
+                    let swing = if hit1 > hit2 { hit1 } else { hit2 }
+                    let stride = sosc(t, bloodshot.ms(320)) * (if t < g.beat_ns(29) { 1.0 } else { if t > g.beat_ns(33) { 1.0 } else { 0.0 } })
+                    draw_steve(mut v, "a2_st", steve_x, 410.0, stride, true, swing)
+
+                    let em_alive = if t < g.beat_ns(22) { 0.0 } else { if t < g.beat_ns(32) { 1.0 } else { 0.0 } }
+                    draw_enderman(mut v, 600.0, 410.0, swing, em_alive)
+
+                    let burst = bloodshot.flash(t, g.beat_ns(32), bloodshot.ms(800))
+                    if burst > 0.05 {
+                        for i in 0..8 {
+                            let dx = (i.to_f32() - 3.5) * 24.0 * (1.2 - burst)
+                            let dy = (i % 3).to_f32() * 26.0
+                            orb_px(mut v, "a2_sp$i", 600.0 + dx, 310.0 + dy, 9.0 * burst, ENDER_EYE)
+                        }
+                    }
+
+                    if t >= g.beat_ns(32) {
+                        let fade_c = 1.0 - smooth(bloodshot.ramp(t, g.beat_ns(36), g.beat_ns(2)))
+                        if fade_c > 0.05 {
+                            let bounce = osc(t, bloodshot.ms(600)) * 12.0
+                            orb_px(mut v, "a2_p1", 575.0, 392.0 - bounce, 10.0 * fade_c, PEARL_TEAL)
+                            orb_px(mut v, "a2_p2", 605.0, 388.0 - bounce * 0.7, 10.0 * fade_c, PEARL_TEAL)
+                            orb_px(mut v, "a2_p3", 635.0, 394.0 - bounce * 1.1, 10.0 * fade_c, PEARL_TEAL)
+                        }
+                    }
+                } else {
+                    if t < b60 {
+                        // ACT 3 (20..30s): The Nether & Blaze -> Eye of Ender
+                        box_px(mut v, "a3_sky1", 0.0, 0.0, 960.0, 260.0, NETHER_TOP)
+                        box_px(mut v, "a3_sky2", 0.0, 260.0, 960.0, 150.0, NETHER_BOT)
+                        box_px(mut v, "a3_pil1", 560.0, 90.0, 64.0, 320.0, FORTRESS)
+                        box_px(mut v, "a3_pil2", 760.0, 40.0, 74.0, 370.0, FORTRESS)
+                        box_px(mut v, "a3_lava", 0.0, 446.0, 960.0, 94.0, LAVA)
+                        box_px(mut v, "a3_lava2", 0.0, 446.0, 960.0, 16.0, LAVA_BRIGHT)
+                        box_px(mut v, "a3_floor", 0.0, 410.0, 660.0, 38.0, NETHERRACK)
+
+                        box_px(mut v, "a3_np_f", 44.0, 260.0, 78.0, 150.0, OBSIDIAN)
+                        box_px(mut v, "a3_np_i", 56.0, 274.0, 54.0, 124.0, PORTAL_PURPLE)
+
+                        let adv = smooth(bloodshot.ramp(t, g.beat_ns(41), g.beat_ns(8)))
+                        let jump = bloodshot.flash(t, g.beat_ns(46), bloodshot.ms(500)) * 54.0
+                        let slash = bloodshot.flash(t, g.beat_ns(51), bloodshot.ms(380))
+                        let steve_x = 135.0 + adv * 330.0
+                        draw_steve(mut v, "a3_st", steve_x, 410.0 - jump, sosc(t, bloodshot.ms(320)), true, slash)
+
+                        if t < g.beat_ns(52) {
+                            let hover = sosc(t, bloodshot.ms(900)) * 18.0
+                            draw_blaze(mut v, 575.0, 320.0 + hover, t, slash)
+                            let fb_u = bloodshot.ramp(t, g.beat_ns(45), g.beat_ns(2))
+                            if t >= g.beat_ns(45) {
+                                if t <= g.beat_ns(47) {
+                                    orb_px(mut v, "a3_fb", 545.0 - fb_u * 340.0, 345.0, 11.0, LAVA_BRIGHT)
+                                }
+                            }
+                        }
+
+                        if t >= g.beat_ns(53) {
+                            let fuse = smooth(bloodshot.ramp(t, g.beat_ns(53), g.beat_ns(4)))
+                            let cx = 560.0
+                            let cy = 240.0
+                            if fuse < 0.95 {
+                                orb_px(mut v, "a3_f_pearl", cx - (1.0 - fuse) * 90.0, cy, 14.0, PEARL_TEAL)
+                                box_px(mut v, "a3_f_rod", cx + (1.0 - fuse) * 90.0 - 5.0, cy - 16.0, 10.0, 32.0, BLAZE_GOLD)
+                            }
+                            let flash_e = bloodshot.flash(t, g.beat_ns(57), bloodshot.ms(650))
+                            if t >= g.beat_ns(57) {
+                                orb_px(mut v, "a3_eye_halo", cx, cy, 34.0 + flash_e * 24.0, PEARL_TEAL)
+                                orb_px(mut v, "a3_eye_iris", cx, cy, 18.0, EYE_CORE)
+                                box_px(mut v, "a3_eye_pup", cx - 4.0, cy - 12.0, 8.0, 24.0, OBSIDIAN)
+                            }
+                        }
+                    } else {
+                        if t < b80 {
+                            // ACT 4 (30..40s): Following the Eye of Ender
+                            box_px(mut v, "a4_sky1", 0.0, 0.0, 960.0, 240.0, SKY_NIGHT_TOP)
+                            box_px(mut v, "a4_sky2", 0.0, 240.0, 960.0, 170.0, SKY_NIGHT_BOT)
+                            box_px(mut v, "a4_hill1", 0.0, 390.0, 680.0, 150.0, DIRT)
+                            box_px(mut v, "a4_gr1", 0.0, 380.0, 680.0, 24.0, GRASS_DARK)
+                            box_px(mut v, "a4_shaft", 680.0, 380.0, 130.0, 160.0, STONE_BG)
+                            box_px(mut v, "a4_wall_r", 810.0, 380.0, 150.0, 160.0, STONE_DARK)
+
+                            let eye_u = smooth(bloodshot.ramp(t, g.beat_ns(61), g.beat_ns(12)))
+                            let ex = 160.0 + eye_u * 585.0
+                            let arc_h = (1.0 - (eye_u * 2.0 - 1.0) * (eye_u * 2.0 - 1.0)) * 165.0
+                            let ey = 280.0 - arc_h
+                            for i in 1..7 {
+                                let back = i.to_f32() * 24.0
+                                orb_px(mut v, "a4_tr$i", ex - back, ey + i.to_f32() * 8.0, 6.0 - i.to_f32() * 0.6, PEARL_TEAL)
+                            }
+                            orb_px(mut v, "a4_eye_o", ex, ey, 16.0, PEARL_TEAL)
+                            orb_px(mut v, "a4_eye_i", ex, ey, 9.0, EYE_CORE)
+
+                            let run_u = smooth(bloodshot.ramp(t, g.beat_ns(62), g.beat_ns(12)))
+                            let drop_u = smooth(bloodshot.ramp(t, g.beat_ns(74), g.beat_ns(5)))
+                            let sx = 120.0 + run_u * 620.0
+                            let sy = 380.0 + drop_u * 145.0
+                            draw_steve(mut v, "a4_st", sx, sy, sosc(t, bloodshot.ms(260)), true, 0.0)
+                        } else {
+                            if t < b100 {
+                                // ACT 5 (40..50s): Stronghold & End Portal Ignition
+                                box_px(mut v, "a5_bg", 0.0, 0.0, 960.0, 540.0, STONE_BG)
+                                box_px(mut v, "a5_col1", 70.0, 40.0, 56.0, 420.0, STONE_DARK)
+                                box_px(mut v, "a5_col2", 834.0, 40.0, 56.0, 420.0, STONE_DARK)
+                                box_px(mut v, "a5_floor", 0.0, 430.0, 960.0, 110.0, STONE)
+                                box_px(mut v, "a5_lava", 320.0, 430.0, 320.0, 40.0, LAVA)
+                                box_px(mut v, "a5_pf_base", 300.0, 355.0, 360.0, 42.0, PORTAL_FRAME)
+
+                                let lit_u = bloodshot.ramp(t, g.beat_ns(82), g.beat_ns(14))
+                                for i in 0..6 {
+                                    let fx = 324.0 + i.to_f32() * 54.0
+                                    let thresh = i.to_f32() / 6.0
+                                    let is_lit = if lit_u > thresh { 1.0 } else { 0.0 }
+                                    let col = bloodshot.mix_color(STONE_DARK, EYE_CORE, is_lit)
+                                    box_px(mut v, "a5_sock$i", fx, 344.0, 26.0, 14.0, col)
+                                }
+
+                                let ignite = smooth(bloodshot.ramp(t, g.beat_ns(96), g.beat_ns(2)))
+                                let boom = bloodshot.flash(t, g.beat_ns(96), bloodshot.ms(650))
+                                if ignite > 0.02 {
+                                    let ph = 180.0 * ignite
+                                    box_px(mut v, "a5_port_v", 330.0, 355.0 - ph, 300.0, ph, END_SKY)
+                                    box_px(mut v, "a5_port_g", 330.0, 344.0, 300.0, 14.0, bloodshot.mix_color(PEARL_TEAL, WHITE, boom))
+                                    for i in 0..10 {
+                                        let px = 348.0 + i.to_f32() * 28.0
+                                        let py = 335.0 - osc(t + bloodshot.ms(i * 110), bloodshot.ms(900)) * (ph * 0.85)
+                                        orb_px(mut v, "a5_pstar$i", px, py, 5.0, DIAMOND)
+                                    }
+                                }
+
+                                let app = smooth(bloodshot.ramp(t, g.beat_ns(80), g.beat_ns(10)))
+                                let leap = smooth(bloodshot.ramp(t, g.beat_ns(97), g.beat_ns(3)))
+                                let sx = 140.0 + app * 150.0 + leap * 190.0
+                                let sy = 430.0 - leap * 95.0
+                                draw_steve(mut v, "a5_st", sx, sy, sosc(t, bloodshot.ms(360)), true, boom)
+                            } else {
+                                // ACT 6 (50..60s): The End & Ender Dragon Showdown
+                                box_px(mut v, "a6_sky", 0.0, 0.0, 960.0, 540.0, END_SKY)
+                                orb_px(mut v, "a6_neb", 480.0, 190.0, 260.0, END_NEBULA)
+
+                                box_px(mut v, "a6_isl1", 40.0, 412.0, 880.0, 46.0, END_STONE)
+                                box_px(mut v, "a6_isl2", 110.0, 458.0, 740.0, 56.0, END_STONE_DARK)
+
+                                box_px(mut v, "a6_ob1", 150.0, 210.0, 58.0, 202.0, OBSIDIAN)
+                                box_px(mut v, "a6_ob2", 450.0, 165.0, 62.0, 247.0, OBSIDIAN)
+                                box_px(mut v, "a6_ob3", 745.0, 225.0, 58.0, 187.0, OBSIDIAN)
+
+                                let cry_bob = sosc(t, bloodshot.ms(800)) * 8.0
+                                orb_px(mut v, "a6_c1", 179.0, 184.0 + cry_bob, 14.0, ENDER_EYE)
+                                orb_px(mut v, "a6_c3", 774.0, 198.0 - cry_bob, 14.0, ENDER_EYE)
+
+                                let shatter = bloodshot.flash(t, g.beat_ns(116), bloodshot.ms(900))
+                                if t < g.beat_ns(116) {
+                                    orb_px(mut v, "a6_c2", 481.0, 138.0 + cry_bob, 16.0, ENDER_EYE)
+                                    orb_px(mut v, "a6_c2i", 481.0, 138.0 + cry_bob, 7.0, WHITE)
+                                } else {
+                                    if shatter > 0.05 {
+                                        orb_px(mut v, "a6_boom1", 481.0, 138.0, 72.0 * shatter, BLAZE_GOLD)
+                                        orb_px(mut v, "a6_boom2", 481.0, 138.0, 40.0 * shatter, WHITE)
+                                    }
+                                }
+
+                                let drg_u = bloodshot.ramp(t, g.beat_ns(100), g.beat_ns(20))
+                                let drg_x = 840.0 - drg_u * 660.0
+                                let drg_y = 140.0 + sosc(t, bloodshot.ms(2200)) * 42.0
+                                draw_dragon(mut v, drg_x, drg_y, sosc(t, bloodshot.ms(650)))
+
+                                let climb = smooth(bloodshot.ramp(t, g.beat_ns(104), g.beat_ns(10)))
+                                let sx = 240.0 + climb * 240.0
+                                let sy = 412.0 - climb * 247.0
+                                draw_steve(mut v, "a6_st", sx, sy, sosc(t, bloodshot.ms(300)), true, shatter)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn steve_to_the_end_scene() -> bloodshot.Scene<QuestRig> needs { std.sys.Fs } fails { bloodshot.Error } {
+    let g = clock()
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Overworld")
+    seq.seek(g.beat_ns(20))
+    let _ = seq.beat("Nightfall")
+    seq.seek(g.beat_ns(40))
+    let _ = seq.beat("Nether")
+    seq.seek(g.beat_ns(60))
+    let _ = seq.beat("EyeOfEnder")
+    seq.seek(g.beat_ns(80))
+    let _ = seq.beat("Stronghold")
+    seq.seek(g.beat_ns(100))
+    let _ = seq.beat("TheEnd")
+    seq.seek(g.beat_ns(120))
+
+    let track = audio.sfx.Track.new(g.beat_ns(120), 48000u32)
+
+    // Act 1: Overworld & Terrarian gift chimes
+    track.add_harmonic_tick(g.beat_s(2), 330.0, -0.3, -18.0)
+    track.add_harmonic_tick(g.beat_s(6), 392.0, -0.1, -18.0)
+    track.add_harmonic_tick(g.beat_s(10), 523.0, 0.25, -14.0)
+    track.add_harmonic_tick(g.beat_s(12), 659.0, 0.0, -13.0)
+
+    // Act 2: Enderman teleport & sword strikes
+    track.add_anticipation_riser(g.beat_s(22), 0.35, -20.0)
+    track.add_harmonic_tick(g.beat_s(29), 220.0, 0.2, -11.0)
+    track.add_harmonic_tick(g.beat_s(31), 277.0, 0.25, -10.0)
+    track.add_anticipation_riser(g.beat_s(32), 0.25, -16.0)
+    track.add_harmonic_tick(g.beat_s(32), 784.0, 0.2, -10.0)
+
+    // Act 3: Nether Blaze combat & Eye of Ender fusion
+    track.add_harmonic_tick(g.beat_s(45), 196.0, 0.3, -14.0)
+    track.add_harmonic_tick(g.beat_s(51), 440.0, 0.2, -10.0)
+    track.add_anticipation_riser(g.beat_s(57), 0.45, -16.0)
+    track.add_harmonic_tick(g.beat_s(57), 880.0, 0.0, -9.0)
+
+    // Act 4: Eye of Ender guiding pulses
+    track.add_harmonic_tick(g.beat_s(62), 587.0, -0.3, -16.0)
+    track.add_harmonic_tick(g.beat_s(66), 659.0, -0.1, -15.0)
+    track.add_harmonic_tick(g.beat_s(70), 784.0, 0.15, -14.0)
+    track.add_harmonic_tick(g.beat_s(74), 523.0, 0.3, -14.0)
+
+    // Act 5: Placing Eyes of Ender + Portal Ignition!
+    track.add_harmonic_tick(g.beat_s(82), 392.0, -0.25, -14.0)
+    track.add_harmonic_tick(g.beat_s(85), 440.0, -0.15, -13.0)
+    track.add_harmonic_tick(g.beat_s(88), 494.0, -0.05, -13.0)
+    track.add_harmonic_tick(g.beat_s(91), 587.0, 0.05, -12.0)
+    track.add_harmonic_tick(g.beat_s(93), 659.0, 0.15, -11.0)
+    track.add_harmonic_tick(g.beat_s(95), 784.0, 0.25, -11.0)
+    track.add_anticipation_riser(g.beat_s(96), 0.55, -14.0)
+    track.add_harmonic_tick(g.beat_s(96), 1046.0, 0.0, -8.0)
+
+    // Act 6: The End & Crystal Shatter climax
+    track.add_harmonic_tick(g.beat_s(102), 165.0, -0.2, -13.0)
+    track.add_harmonic_tick(g.beat_s(108), 196.0, 0.2, -13.0)
+    track.add_anticipation_riser(g.beat_s(116), 0.6, -12.0)
+    track.add_harmonic_tick(g.beat_s(116), 988.0, 0.0, -8.0)
+    track.add_harmonic_tick(g.beat_s(118), 523.0, 0.0, -11.0)
+
+    let path = "target/steve_to_the_end.wav"
+    bloodshot.write_wav_i16(path, track.master_clean(-21.5, -2.5))?
+
+    bloodshot.Scene<QuestRig> {
+        title: "Steve To The End", duration_ns: g.beat_ns(120), tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(1u8), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: QuestRig { dummy: 0.0 }
+        auto_glide: true, audio: [bloodshot.AudioClip.single(path)]
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(steve_to_the_end_scene()?) } catch {
+            e => { std.sys.Stdio.eprintln("Steve To The End: ${e.detail}"); 1u8 }
+        }
+    }
+}
