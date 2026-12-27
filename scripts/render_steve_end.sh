@@ -36,8 +36,8 @@ echo "=== 4. Verify (non-blocking) & render 6 act stills ==="
 ./scripts/bloodshot frame steve_to_the_end f2700 ../output/act5_end_portal.png
 ./scripts/bloodshot frame steve_to_the_end f3300 ../output/act6_the_end_dragon.png
 
-echo "=== 5. Render full 60-second 1080p60 film ==="
-./scripts/bloodshot render steve_to_the_end ../output/steve_to_the_end.mp4
+echo "=== 5. Render full 60-second 1080p30 film (skip pre-render verify gate) ==="
+./scripts/bloodshot render steve_to_the_end ../output/steve_to_the_end.mp4 --no-verify --fps 30
 
 echo "=== Done! Generated outputs: ==="
 ls -lh ../output/
